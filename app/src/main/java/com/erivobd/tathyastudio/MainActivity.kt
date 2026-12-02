@@ -512,19 +512,20 @@ private fun UploadScreen(
                         scope.launch {
                             var result: ZipChunker.Result? = null
                             try {
-                                result = withContext(Dispatchers.IO) { ZipChunker.split(context, uri) { read, total ->
+                                val chunkResult = withContext(Dispatchers.IO) { ZipChunker.split(context, uri) { read, total ->
                                     if (total > 0) progress = (read.toFloat() / total).coerceIn(0f, 1f) * .15f
                                 } }
+                                result = chunkResult
                                 prepared?.let { ZipChunker.delete(it) }
-                                prepared = result
-                                status = "${result.chunks.size}টি অংশ তৈরি। সার্ভারে আপলোড হচ্ছে..."
+                                prepared = chunkResult
+                                status = "${chunkResult.chunks.size}টি অংশ তৈরি। সার্ভারে আপলোড হচ্ছে..."
                                 val client = GatewayClient(gatewayUrl, gatewayCode)
                                 val id = withContext(Dispatchers.IO) { client.createJob() }
                                 jobId = id
-                                result.chunks.forEachIndexed { index, chunk ->
+                                chunkResult.chunks.forEachIndexed { index, chunk ->
                                     withContext(Dispatchers.IO) { client.uploadChunk(id, index, chunk.file) }
-                                    progress = .15f + (.65f * (index + 1) / result.chunks.size)
-                                    status = "Chunk ${index + 1}/${result.chunks.size} আপলোড সম্পন্ন"
+                                    progress = .15f + (.65f * (index + 1) / chunkResult.chunks.size)
+                                    status = "Chunk ${index + 1}/${chunkResult.chunks.size} আপলোড সম্পন্ন"
                                 }
                                 withContext(Dispatchers.IO) { client.finalizeJob(id) }
                                 progress = .82f
