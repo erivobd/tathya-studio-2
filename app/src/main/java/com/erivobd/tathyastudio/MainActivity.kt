@@ -3,6 +3,8 @@ package com.erivobd.tathyastudio
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -176,7 +178,7 @@ class MainActivity : ComponentActivity() {
                         AlertDialog(
                             onDismissRequest = { updateDialog = null },
                             title = { Text("নতুন আপডেট পাওয়া গেছে") },
-                            text = { Text("Tathya Studio ${update.versionName}\\n\\n${update.releaseNotes}") },
+                            text = { Text("Tathya Studio ${update.versionName}\n\n${update.releaseNotes}") },
                             confirmButton = { TextButton(onClick = { updateDialog = null; updateManager.downloadAndInstall() }) { Text("Update Now") } },
                             dismissButton = { TextButton(onClick = { updateDialog = null }) { Text("পরে") } }
                         )
