@@ -1,0 +1,263 @@
+name: Tathya Studio 2.0 - Remotion ZIP to MP4 (Standalone)
+
+on:
+  workflow_dispatch:
+    inputs:
+      render_id:
+        description: 'Unique Render ID'
+        required: true
+      upload_branch:
+        description: 'Temporary branch holding chunked project.zip (empty if direct URL)'
+        required: false
+        default: ''
+      zip_url:
+        description: 'Direct ZIP URL (optional)'
+        required: false
+        default: ''
+      composition_id:
+        description: 'Remotion Composition ID (default Main)'
+        required: false
+        default: 'Main'
+      crf:
+        description: 'Video quality CRF (18=High, 20=Balanced, 24=Fast)'
+        required: false
+        default: '20'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+
+    env:
+      RENDER_ID: ${{ github.event.inputs.render_id }}
+      UPLOAD_BRANCH: ${{ github.event.inputs.upload_branch }}
+      ZIP_URL: ${{ github.event.inputs.zip_url }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache npm & Remotion Chromium
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/remotion
+          key: remotion-gh-only-${{ runner.os }}-v3
+
+      - name: Fetch Project ZIP & Cleanup Temp Branch
+        run: |
+          update_progress() {
+            node -e '
+              const { execFileSync } = require("child_process");
+              const tag = "src-" + process.env.RENDER_ID;
+              let meta = {};
+              try {
+                const raw = execFileSync("gh", ["release", "view", tag, "--json", "body", "-q", ".body"], { encoding: "utf8" }).trim();
+                meta = JSON.parse(raw);
+              } catch (e) {}
+              meta.progress = {
+                percent: Number(process.argv[1]),
+                stage: process.argv[2],
+                detail: process.argv[3],
+                status: process.argv[4] || "processing",
+                updatedAt: Date.now()
+              };
+              execFileSync("gh", ["release", "edit", tag, "--notes", JSON.stringify(meta)], { stdio: "ignore" });
+            ' "$1" "$2" "$3" "${4:-processing}" || true
+          }
+
+          update_progress 8 "প্রজেক্ট নামানো হচ্ছে..." "ZIP ফাইল একত্রিত করা হচ্ছে"
+
+          mkdir -p project_workspace
+          if [ -n "$UPLOAD_BRANCH" ]; then
+            git fetch origin "$UPLOAD_BRANCH" --depth=1
+            git checkout FETCH_HEAD -- ".render_tmp/${RENDER_ID}"
+            cat ".render_tmp/${RENDER_ID}"/part_*.bin > project.zip
+            rm -rf ".render_tmp/${RENDER_ID}"
+            git push origin --delete "$UPLOAD_BRANCH" || true
+          elif [ -n "$ZIP_URL" ]; then
+            curl -fL "$ZIP_URL" -o project.zip
+          else
+            echo "Error: Neither upload_branch nor zip_url provided."
+            exit 1
+          fi
+
+          unzip -q project.zip -d project_workspace
+          chmod -R u+rwX project_workspace
+
+      - name: Validate Project & Install Dependencies
+        id: setup_project
+        run: |
+          node -e '
+            const { execFileSync } = require("child_process");
+            const tag = "src-" + process.env.RENDER_ID;
+            let meta = {};
+            try { meta = JSON.parse(execFileSync("gh", ["release", "view", tag, "--json", "body", "-q", ".body"], { encoding: "utf8" }).trim()); } catch (e) {}
+            meta.progress = { percent: 14, stage: "প্যাকেজ ইনস্টল হচ্ছে...", detail: "Remotion ও ডিপেন্ডেন্সি প্রস্তুত হচ্ছে", status: "processing", updatedAt: Date.now() };
+            try { execFileSync("gh", ["release", "edit", tag, "--notes", JSON.stringify(meta)], { stdio: "ignore" }); } catch (e) {}
+          '
+
+          PKG_PATH=$(find project_workspace -name "package.json" -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$PKG_PATH" ]; then
+            echo "Error: No package.json found in ZIP"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$PKG_PATH")
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          cd "$PROJECT_DIR"
+
+          if [ -f "validate_project.py" ]; then
+            python3 validate_project.py --ci || true
+          fi
+
+          npm install --legacy-peer-deps --no-audit --no-fund
+
+      - name: Render Video to MP4 with Live Progress
+        env:
+          PROJECT_DIR: ${{ steps.setup_project.outputs.project_dir }}
+          INPUT_COMP_ID: ${{ github.event.inputs.composition_id }}
+          INPUT_CRF: ${{ github.event.inputs.crf }}
+        run: |
+          cd "$PROJECT_DIR"
+
+          if [ -f "src/index.ts" ]; then
+            ENTRY_FILE="src/index.ts"
+          elif [ -f "src/index.tsx" ]; then
+            ENTRY_FILE="src/index.tsx"
+          else
+            ENTRY_FILE=$(find . -maxdepth 3 \( -name "index.ts" -o -name "index.tsx" \) -not -path "*/node_modules/*" | head -n 1)
+          fi
+
+          COMP_ID="$INPUT_COMP_ID"
+          if [ -z "$COMP_ID" ]; then
+            COMP_ID=$(npx remotion compositions "$ENTRY_FILE" --quiet | grep -E '^[A-Za-z0-9_-]+' | tail -n 1 | awk '{print $1}')
+          fi
+          if [ -z "$COMP_ID" ]; then
+            COMP_ID="Main"
+          fi
+
+          CRF="${INPUT_CRF:-20}"
+          echo "Entry: $ENTRY_FILE | Composition: $COMP_ID | CRF: $CRF"
+          export ENTRY_FILE COMP_ID CRF
+
+          node -e '
+            const { spawn, execFile } = require("child_process");
+            const tag = "src-" + process.env.RENDER_ID;
+            const entry = process.env.ENTRY_FILE;
+            const comp = process.env.COMP_ID;
+            const crf = process.env.CRF || "20";
+            let lastSent = 0;
+            let maxPct = 18;
+            let cachedMeta = {};
+            const errLines = [];
+
+            execFile("gh", ["release", "view", tag, "--json", "body", "-q", ".body"], (err, out) => {
+              if (!err && out) { try { cachedMeta = JSON.parse(out.trim()); } catch (e) {} }
+              send(18, "রেন্ডার শুরু হয়েছে...", "ফ্রেম তৈরি হচ্ছে (CRF " + crf + ")");
+            });
+
+            const send = (percent, stage, detail, status = "processing") => {
+              if (status === "processing") {
+                if (percent < maxPct) percent = maxPct;
+                maxPct = percent;
+              }
+              cachedMeta.progress = { percent, stage, detail, status, updatedAt: Date.now() };
+              execFile("gh", ["release", "edit", tag, "--notes", JSON.stringify(cachedMeta)], () => {});
+            };
+
+            const child = spawn(
+              "npx",
+              [
+                "remotion", "render", entry, comp, "/tmp/output.mp4",
+                "--codec=h264",
+                "--crf=" + crf,
+                "--pixel-format=yuv420p",
+                "--concurrency=2"
+              ],
+              { stdio: ["inherit", "pipe", "pipe"] }
+            );
+
+            const parseChunk = (chunk, isErr) => {
+              const txt = chunk.toString();
+              process.stdout.write(txt);
+              const clean = txt.replace(/\x1b\[[0-9;]*m/g, "");
+              if (isErr || /error|exception|failed/i.test(clean)) {
+                clean.split(/\r?\n/).forEach(l => {
+                  const s = l.trim();
+                  if (s) { errLines.push(s); if (errLines.length > 8) errLines.shift(); }
+                });
+              }
+
+              const now = Date.now();
+              if (now - lastSent < 6000) return;
+
+              const mRender = clean.match(/Rendered\s+(\d+)\s*\/\s*(\d+)/i);
+              const mEncode = clean.match(/(?:Encoded|Stitched)\s+(\d+)\s*\/\s*(\d+)/i);
+              const mGeneric = clean.match(/(\d+)\s*\/\s*(\d+)/);
+
+              if (mRender) {
+                const cur = parseInt(mRender[1], 10);
+                const tot = parseInt(mRender[2], 10);
+                if (tot > 0 && cur <= tot) {
+                  const pct = Math.min(84, Math.max(18, Math.round(18 + (cur / tot) * 66)));
+                  lastSent = now;
+                  send(pct, "ভিডিও রেন্ডার হচ্ছে...", `ফ্রেম ${cur} / ${tot}`);
+                }
+              } else if (mEncode) {
+                const cur = parseInt(mEncode[1], 10);
+                const tot = parseInt(mEncode[2], 10);
+                if (tot > 0 && cur <= tot) {
+                  const pct = Math.min(95, Math.max(84, Math.round(84 + (cur / tot) * 11)));
+                  lastSent = now;
+                  send(pct, "ভিডিও এনকোডিং হচ্ছে...", `এনকোড ${cur} / ${tot}`);
+                }
+              } else if (mGeneric) {
+                const cur = parseInt(mGeneric[1], 10);
+                const tot = parseInt(mGeneric[2], 10);
+                if (tot > 20 && cur <= tot) {
+                  const pct = Math.min(94, Math.max(20, Math.round(20 + (cur / tot) * 74)));
+                  lastSent = now;
+                  send(pct, "রেন্ডারিং চলছে...", `ফ্রেম ${cur} / ${tot}`);
+                }
+              }
+            };
+
+            child.stdout.on("data", (c) => parseChunk(c, false));
+            child.stderr.on("data", (c) => parseChunk(c, true));
+            child.on("close", (code) => {
+              if (code === 0) {
+                send(96, "MP4 আপলোড হচ্ছে...", "ডাউনলোড লিংক তৈরি হচ্ছে");
+              } else {
+                const tail = errLines.slice(-3).join(" | ").slice(0, 300);
+                send(maxPct, "রেন্ডার ব্যর্থ হয়েছে", tail || ("Exit code " + code), "failed");
+              }
+              process.exit(code);
+            });
+          '
+
+      - name: Upload Rendered MP4 as Release Asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: render-${{ github.event.inputs.render_id }}
+          name: Render ${{ github.event.inputs.render_id }}
+          files: /tmp/output.mp4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cleanup Temp Branch on Failure
+        if: failure()
+        run: |
+          if [ -n "$UPLOAD_BRANCH" ]; then
+            git push origin --delete "$UPLOAD_BRANCH" || true
+          fi
