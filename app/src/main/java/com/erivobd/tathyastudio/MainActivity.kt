@@ -73,10 +73,12 @@ class MainActivity : ComponentActivity() {
     private val projects = mutableStateListOf<LocalProject>()
     private var selectedZipUri by mutableStateOf<Uri?>(null)
     private var activeTab by mutableStateOf(AppTab.HOME)
-    private var gatewayUrl by mutableStateOf("")
-    private var gatewayCode by mutableStateOf("")
-    private var connectionMessage by mutableStateOf("")
-    private var connectionBusy by mutableStateOf(false)
+    private var githubConnected by mutableStateOf(false)
+    private var githubAuthMessage by mutableStateOf("GitHub সংযোগ করা হয়নি")
+    private var githubAuthBusy by mutableStateOf(false)
+    private var deviceUserCode by mutableStateOf<String?>(null)
+    private var deviceVerificationUri by mutableStateOf("https://github.com/login/device")
+    private lateinit var githubClient: GitHubStudioClient
     private var isUnlocked by mutableStateOf(false)
     private var updateDialog by mutableStateOf<StudioUpdate?>(null)
     private var updateStatus by mutableStateOf("আপডেট পরীক্ষা করা হয়নি")
@@ -94,8 +96,9 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        loadSettings()
         loadProjects()
+        githubClient = GitHubStudioClient(this)
+        githubConnected = githubClient.accessToken() != null
         updateManager = AppUpdateManager(this) { status -> runOnUiThread { updateStatus = status } }
         UpdateNotificationWorker.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -166,8 +169,7 @@ class MainActivity : ComponentActivity() {
                             onChoose = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
                             projectCount = projects.size,
                             selectedUri = selectedZipUri,
-                            gatewayUrl = gatewayUrl,
-                            gatewayCode = gatewayCode
+                            githubConnected = githubConnected
                         )
                         AppTab.LIBRARY -> ProjectsScreen(
                             modifier = Modifier.padding(insets),
@@ -176,14 +178,11 @@ class MainActivity : ComponentActivity() {
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             modifier = Modifier.padding(insets),
-                            gatewayUrl = gatewayUrl,
-                            gatewayCode = gatewayCode,
-                            message = connectionMessage,
-                            busy = connectionBusy,
-                            onGatewayUrlChange = { gatewayUrl = it },
-                            onGatewayCodeChange = { gatewayCode = it },
-                            onSave = { saveSettings(); connectionMessage = "সেটিংস নিরাপদে সংরক্ষণ করা হয়েছে" },
-                            onTest = { testGatewayConnection() },
+                            githubConnected = githubConnected,
+                            githubAuthMessage = githubAuthMessage,
+                            githubAuthBusy = githubAuthBusy,
+                            onConnectGitHub = { startGitHubDeviceFlow() },
+                            onDisconnectGitHub = { githubClient.clearToken(); githubConnected = false; githubAuthMessage = "GitHub সংযোগ বিচ্ছিন্ন করা হয়েছে" },
                             updateStatus = updateStatus,
                             updateBusy = updateBusy,
                             onCheckUpdates = { checkAppUpdates() }
@@ -280,16 +279,6 @@ class MainActivity : ComponentActivity() {
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 
-    private fun loadSettings() {
-        gatewayUrl = prefs.getString("gateway_url", "") ?: ""
-        gatewayCode = prefs.getString("gateway_code", "") ?: ""
-    }
-
-    private fun saveSettings() {
-        prefs.edit().putString("gateway_url", gatewayUrl.trim())
-            .putString("gateway_code", gatewayCode.trim()).apply()
-    }
-
     private fun loadProjects() {
         val raw = getSharedPreferences("local_projects", MODE_PRIVATE).getString("items", "") ?: ""
         raw.lines().filter { it.contains("|") }.forEach { line ->
@@ -301,27 +290,6 @@ class MainActivity : ComponentActivity() {
     private fun saveProjects() {
         val raw = projects.joinToString("\n") { "${it.name}|${it.uri}|${it.addedAt}" }
         getSharedPreferences("local_projects", MODE_PRIVATE).edit().putString("items", raw).apply()
-    }
-
-    private fun testGatewayConnection() {
-        if (gatewayUrl.isBlank() || gatewayCode.isBlank()) {
-            connectionMessage = "Gateway URL ও Access Code সেটিংসে দাও"
-            return
-        }
-        connectionBusy = true
-        connectionMessage = "Gateway সংযোগ পরীক্ষা করা হচ্ছে..."
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    GatewayClient(gatewayUrl, gatewayCode).ping()
-                    "Gateway সংযোগ সফল"
-                } catch (e: Exception) {
-                    "সংযোগ করা যায়নি: ${e.localizedMessage ?: "নেটওয়ার্ক সমস্যা"}"
-                }
-            }
-            connectionMessage = result
-            connectionBusy = false
-        }
     }
 }
 
@@ -558,8 +526,7 @@ private fun UploadScreen(
     onChoose: () -> Unit,
     projectCount: Int,
     selectedUri: Uri?,
-    gatewayUrl: String,
-    gatewayCode: String
+    githubConnected: Boolean
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -609,8 +576,8 @@ private fun UploadScreen(
                 Button(
                     onClick = {
                         val uri = selectedUri ?: return@Button
-                        if (gatewayUrl.isBlank() || gatewayCode.isBlank()) {
-                            status = "আগে সেটিংসে Gateway URL ও Access Code সেট করো।"
+                        if (!githubConnected) {
+                            status = "আগে Settings থেকে GitHub Connect করো।"
                             return@Button
                         }
                         busy = true
