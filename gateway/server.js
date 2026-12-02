@@ -3,6 +3,10 @@ import { Octokit } from "@octokit/rest";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import os from "node:os";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+const execFileAsync = promisify(execFile);
 
 const app = express();
 const PORT = Number(process.env.PORT || 8080);
@@ -65,20 +69,29 @@ app.post("/api/jobs/:id/finalize", async (req, res) => {
     const indexes = [...(meta.chunks || [])].sort((a,b)=>a-b);
     if (!indexes.length || indexes.some((n,i)=>n!==i)) return res.status(400).json({ error: "সব Chunk পাওয়া যায়নি" });
 
-    const repo = await gh.rest.repos.get({ owner: OWNER, repo: REPO });
-    const base = await gh.rest.git.getRef({ owner: OWNER, repo: REPO, ref: "heads/main" });
-    const baseCommit = await gh.rest.git.getCommit({ owner: OWNER, repo: REPO, commit_sha: base.data.object.sha });
-    const entries = [];
-    for (const n of indexes) {
-      const filename = `part_${String(n).padStart(4, "0")}.bin`;
-      const bytes = await fs.readFile(path.join(dir, filename));
-      const blob = await gh.rest.git.createBlob({ owner: OWNER, repo: REPO, content: bytes.toString("base64"), encoding: "base64" });
-      entries.push({ path: `.render_tmp/${id}/${filename}`, mode: "100644", type: "blob", sha: blob.data.sha });
-    }
-    const tree = await gh.rest.git.createTree({ owner: OWNER, repo: REPO, base_tree: baseCommit.data.tree.sha, tree: entries });
-    const commit = await gh.rest.git.createCommit({ owner: OWNER, repo: REPO, message: `Upload render source ${id}`, tree: tree.data.sha, parents: [base.data.object.sha] });
     const branch = `studio-upload-${id}`;
-    await gh.rest.git.createRef({ owner: OWNER, repo: REPO, ref: `refs/heads/${branch}`, sha: commit.data.sha });
+    const work = await fs.mkdtemp(path.join(os.tmpdir(), "tathya-gateway-"));
+    const gitEnv = {
+      ...process.env,
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "http.extraheader",
+      GIT_CONFIG_VALUE_0: "AUTHORIZATION: basic " + Buffer.from("x-access-token:" + TOKEN).toString("base64")
+    };
+    try {
+      await execFileAsync("git", ["clone", "--depth", "1", `https://github.com/${OWNER}/${REPO}.git`, work], { env: gitEnv, maxBuffer: 10 * 1024 * 1024 });
+      await execFileAsync("git", ["checkout", "-b", branch], { cwd: work, env: gitEnv });
+      const target = path.join(work, ".render_tmp", id);
+      await fs.mkdir(target, { recursive: true });
+      for (const n of indexes) {
+        const filename = `part_${String(n).padStart(4, "0")}.bin`;
+        await fs.copyFile(path.join(dir, filename), path.join(target, filename));
+      }
+      await execFileAsync("git", ["add", ".render_tmp/" + id], { cwd: work, env: gitEnv });
+      await execFileAsync("git", ["-c", "user.name=Tathya Studio Gateway", "-c", "user.email=studio-gateway@users.noreply.github.com", "commit", "-m", `Upload render source ${id}`], { cwd: work, env: gitEnv });
+      await execFileAsync("git", ["push", "origin", branch], { cwd: work, env: gitEnv, maxBuffer: 10 * 1024 * 1024 });
+    } finally {
+      await fs.rm(work, { recursive: true, force: true });
+    }
 
     const tag = `src-${id}`;
     await gh.rest.repos.createRelease({ owner: OWNER, repo: REPO, tag_name: tag, name: `Render source ${id}`, body: JSON.stringify({ progress: { percent: 2, stage: "আপলোড সম্পন্ন", detail: "রেন্ডার কিউতে পাঠানো হচ্ছে", status: "queued", updatedAt: Date.now() } }), draft: false, prerelease: true });
