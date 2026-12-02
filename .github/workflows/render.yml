@@ -255,6 +255,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Mark Render as Complete
+        if: success()
+        run: |
+          TAG="src-${RENDER_ID}"
+          BODY=$(gh release view "$TAG" --json body -q .body)
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(process.argv[1] || "{}");
+            p.progress = { percent: 100, stage: "রেন্ডার সম্পন্ন", detail: "MP4 ডাউনলোডের জন্য প্রস্তুত", status: "success", updatedAt: Date.now() };
+            fs.writeFileSync("/tmp/render-notes.json", JSON.stringify(p));
+          ' "$BODY"
+          gh release edit "$TAG" --notes-file /tmp/render-notes.json
+
       - name: Cleanup Temp Branch on Failure
         if: failure()
         run: |
