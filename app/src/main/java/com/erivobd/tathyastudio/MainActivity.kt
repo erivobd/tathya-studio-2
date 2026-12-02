@@ -190,6 +190,19 @@ class MainActivity : ComponentActivity() {
                         )
                         }
                     }
+                    deviceUserCode?.let { code ->
+                        AlertDialog(
+                            onDismissRequest = { },
+                            title = { Text("GitHub-এ অনুমতি দাও") },
+                            text = { Column {
+                                Text("GitHub-এর ডিভাইস অ্যাক্টিভেশন পেজে গিয়ে নিচের কোডটি লিখো:")
+                                Text(code, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Accent, modifier = Modifier.padding(vertical = 12.dp))
+                                Text("অনুমতি দেওয়ার পর এই স্ক্রিনে ফিরে আসো।")
+                            } },
+                            confirmButton = { TextButton(onClick = { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(deviceVerificationUri))) }) { Text("GitHub খুলুন") } },
+                            dismissButton = { TextButton(onClick = { deviceUserCode = null }) { Text("বন্ধ") } }
+                        )
+                    }
                     updateDialog?.let { update ->
                         AlertDialog(
                             onDismissRequest = { updateDialog = null },
@@ -213,6 +226,28 @@ class MainActivity : ComponentActivity() {
             updateBusy = false
             updateDialog = update
             if (update == null && !silent) Toast.makeText(this@MainActivity, updateStatus, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startGitHubDeviceFlow() {
+        if (githubAuthBusy) return
+        githubAuthBusy = true
+        githubAuthMessage = "GitHub Device Flow শুরু হচ্ছে..."
+        lifecycleScope.launch {
+            try {
+                val device = githubClient.beginDeviceFlow()
+                deviceVerificationUri = device.verificationUri
+                deviceUserCode = device.userCode
+                githubAuthMessage = "GitHub-এ অনুমতি দেওয়ার অপেক্ষায়..."
+                githubClient.pollDeviceToken(device) { runOnUiThread { githubAuthMessage = "অনুমতির অপেক্ষায়..." } }
+                githubConnected = true
+                githubAuthMessage = "GitHub সংযোগ সফল হয়েছে।"
+                deviceUserCode = null
+                Toast.makeText(this@MainActivity, "GitHub সংযোগ সফল", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                githubAuthMessage = e.localizedMessage ?: "GitHub সংযোগ ব্যর্থ"
+                deviceUserCode = null
+            } finally { githubAuthBusy = false }
         }
     }
 
@@ -592,20 +627,17 @@ private fun UploadScreen(
                                 result = chunkResult
                                 prepared?.let { ZipChunker.delete(it) }
                                 prepared = chunkResult
-                                status = "${chunkResult.chunks.size}টি অংশ তৈরি। সার্ভারে আপলোড হচ্ছে..."
-                                val client = GatewayClient(gatewayUrl, gatewayCode)
-                                val id = withContext(Dispatchers.IO) { client.createJob() }
+                                status = "${chunkResult.chunks.size}টি অংশ তৈরি। GitHub-এ আপলোড হচ্ছে..."
+                                val client = GitHubStudioClient(context)
+                                val id = withContext(Dispatchers.IO) { client.createRenderJob(chunkResult.chunks) { done, total ->
+                                    progress = .15f + (.65f * done / total)
+                                    status = "Chunk $done/$total GitHub-এ আপলোড সম্পন্ন"
+                                } }
                                 jobId = id
-                                chunkResult.chunks.forEachIndexed { index, chunk ->
-                                    withContext(Dispatchers.IO) { client.uploadChunk(id, index, chunk.file) }
-                                    progress = .15f + (.65f * (index + 1) / chunkResult.chunks.size)
-                                    status = "Chunk ${index + 1}/${chunkResult.chunks.size} আপলোড সম্পন্ন"
-                                }
-                                withContext(Dispatchers.IO) { client.finalizeJob(id) }
                                 progress = .82f
-                                status = "Render কিউতে পাঠানো হয়েছে। কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করো..."
+                                status = "GitHub Actions-এ রেন্ডার শুরু হয়েছে..."
                                 while (true) {
-                                    val state = withContext(Dispatchers.IO) { client.status(id) }
+                                    val state = client.jobStatus(id)
                                     val pct = state.optInt("percent", 0).coerceIn(0, 100)
                                     progress = maxOf(progress, .82f + pct / 100f * .18f)
                                     status = state.optString("stage", "রেন্ডার চলছে") + " • " + state.optString("detail", "")
@@ -616,7 +648,7 @@ private fun UploadScreen(
                                     delay(8000)
                                 }
                             } catch (e: Exception) {
-                                status = "কাজ সম্পন্ন হয়নি: ${e.localizedMessage ?: "Gateway সমস্যা"}"
+                                status = "কাজ সম্পন্ন হয়নি: ${e.localizedMessage ?: "GitHub সমস্যা"}"
                             } finally {
                                 busy = false
                                 result?.let { ZipChunker.delete(it) }
@@ -649,7 +681,7 @@ private fun UploadScreen(
                         try {
                             val temp = withContext(Dispatchers.IO) {
                                 val file = java.io.File(context.cacheDir, "TathyaStudio-$id.mp4")
-                                GatewayClient(gatewayUrl, gatewayCode).downloadVideo(id, file)
+                                GitHubStudioClient(context).downloadRenderedVideo(id, file)
                                 file
                             }
                             val values = android.content.ContentValues().apply {
@@ -683,14 +715,11 @@ private fun UploadScreen(
 @Composable
 private fun SettingsScreen(
     modifier: Modifier,
-    gatewayUrl: String,
-    gatewayCode: String,
-    message: String,
-    busy: Boolean,
-    onGatewayUrlChange: (String) -> Unit,
-    onGatewayCodeChange: (String) -> Unit,
-    onSave: () -> Unit,
-    onTest: () -> Unit,
+    githubConnected: Boolean,
+    githubAuthMessage: String,
+    githubAuthBusy: Boolean,
+    onConnectGitHub: () -> Unit,
+    onDisconnectGitHub: () -> Unit,
     updateStatus: String,
     updateBusy: Boolean,
     onCheckUpdates: () -> Unit
@@ -702,34 +731,15 @@ private fun SettingsScreen(
         Text("অ্যাপের সংযোগ ও পছন্দসমূহ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
-                Text("Render Gateway", fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(
-                    value = gatewayUrl, onValueChange = onGatewayUrlChange,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Gateway HTTPS URL") },
-                    placeholder = { Text("https://your-private-gateway.example") }, singleLine = true
-                )
-            }
-            item {
-                OutlinedTextField(
-                    value = gatewayCode, onValueChange = onGatewayCodeChange,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("Gateway Access Code") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation()
-                )
-                Text("এটি GitHub Token নয়। সার্ভারে সেট করা ব্যক্তিগত Access Code। এনক্রিপ্টেড স্টোরেজে রাখা হয়।", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
-            }
-            item {
-                Button(onClick = onSave, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Rounded.Save, null)
-                    Text("  সেটিংস সংরক্ষণ")
+                Text("GitHub সংযোগ", fontWeight = FontWeight.SemiBold)
+                Text(if (githubConnected) "তোমার GitHub অ্যাকাউন্ট নিরাপদভাবে যুক্ত আছে।" else "GitHub Device Flow দিয়ে একবার অনুমতি দিলেই হবে। কোনো Personal Access Token দিতে হবে না।", color = Muted, fontSize = 12.sp)
+                Text(githubAuthMessage, color = if (githubConnected) Color(0xFF73D49D) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Button(onClick = onConnectGitHub, enabled = !githubAuthBusy && !githubConnected, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    if (githubAuthBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.AccountCircle, null)
+                    Text(if (githubAuthBusy) "  GitHub অনুমতি অপেক্ষা করছে..." else "  GitHub Connect")
                 }
+                if (githubConnected) OutlinedButton(onClick = onDisconnectGitHub, modifier = Modifier.fillMaxWidth()) { Text("GitHub Disconnect") }
             }
-            item {
-                OutlinedButton(onClick = onTest, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CloudDone, null)
-                    Text("  Gateway সংযোগ পরীক্ষা")
-                }
-            }
-            if (message.isNotBlank()) item { Text(message, color = if (message.contains("সফল")) Color(0xFF73D49D) else Muted, fontSize = 12.sp) }
             item {
                 HorizontalDivider(color = Color(0xFF273143), modifier = Modifier.padding(vertical = 8.dp))
                 Text("অ্যাপ আপডেট", fontWeight = FontWeight.SemiBold)
