@@ -57,6 +57,7 @@ private data class LocalProject(val name: String, val uri: String, val addedAt: 
 
 class MainActivity : ComponentActivity() {
     private val projects = mutableStateListOf<LocalProject>()
+    private var selectedZipUri by mutableStateOf<Uri?>(null)
     private var activeTab by mutableStateOf(AppTab.HOME)
     private var githubOwner by mutableStateOf("")
     private var githubRepo by mutableStateOf("")
@@ -92,10 +93,11 @@ class MainActivity : ComponentActivity() {
             if (uri != null) {
                 try { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
                 val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "নতুন প্রজেক্ট.zip"
+                selectedZipUri = uri
                 projects.add(0, LocalProject(name, uri.toString(), System.currentTimeMillis()))
                 saveProjects()
-                activeTab = AppTab.PROJECTS
-                Toast.makeText(this, "ফাইলটি প্রজেক্ট তালিকায় যোগ হয়েছে", Toast.LENGTH_SHORT).show()
+                activeTab = AppTab.UPLOAD
+                Toast.makeText(this, "ZIP ফাইল নির্বাচন করা হয়েছে", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -156,7 +158,8 @@ class MainActivity : ComponentActivity() {
                         AppTab.UPLOAD -> UploadScreen(
                             modifier = Modifier.padding(insets),
                             onChoose = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
-                            projectCount = projects.size
+                            projectCount = projects.size,
+                            selectedUri = selectedZipUri
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             modifier = Modifier.padding(insets),
@@ -475,29 +478,70 @@ private fun ProjectsScreen(modifier: Modifier, projects: List<LocalProject>, onA
 }
 
 @Composable
-private fun UploadScreen(modifier: Modifier, onChoose: () -> Unit, projectCount: Int) {
+private fun UploadScreen(modifier: Modifier, onChoose: () -> Unit, projectCount: Int, selectedUri: Uri?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var preparing by remember { mutableStateOf(false) }
+    var prepared by remember { mutableStateOf<ZipChunker.Result?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var status by remember { mutableStateOf("প্রথমে একটি ZIP ফাইল নির্বাচন করো।") }
     ScreenFrame(modifier) {
-        Text("প্রজেক্ট ফাইল যোগ করুন", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("আপনার Remotion প্রজেক্টের ZIP ফাইল নির্বাচন করুন।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
+        Text("প্রজেক্ট আপলোড", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Remotion ZIP ফাইল ২০ MB করে ভাগ করে আপলোডের জন্য প্রস্তুত হবে।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(color = Accent.copy(alpha = .15f), shape = RoundedCornerShape(18.dp)) {
                     Icon(Icons.Rounded.CloudUpload, null, tint = Accent, modifier = Modifier.padding(20.dp).size(36.dp))
                 }
                 Spacer(Modifier.height(16.dp))
-                Text("ZIP ফাইল নির্বাচন", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("ফাইল নির্বাচন করলে এটি প্রজেক্ট তালিকায় যোগ হবে।", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(18.dp))
-                Button(onClick = onChoose, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                Text(selectedUri?.lastPathSegment?.substringAfterLast('/') ?: "ZIP ফাইল নির্বাচন", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(onClick = onChoose, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                     Icon(Icons.Rounded.FolderOpen, null)
-                    Text("  ফোন থেকে ফাইল বেছে নিন")
+                    Text("  ফোন থেকে ZIP বেছে নাও")
+                }
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = {
+                        val uri = selectedUri ?: return@Button
+                        preparing = true
+                        prepared?.let { ZipChunker.delete(it) }
+                        prepared = null
+                        progress = 0f
+                        status = "২০ MB Chunk তৈরি হচ্ছে..."
+                        scope.launch {
+                            try {
+                                val result = withContext(Dispatchers.IO) {
+                                    ZipChunker.split(context, uri) { read, total ->
+                                        if (total > 0) progress = (read.toFloat() / total).coerceIn(0f, 1f)
+                                    }
+                                }
+                                prepared = result
+                                progress = 1f
+                                status = "${result.chunks.size}টি Chunk প্রস্তুত • ${"%.1f".format(result.totalBytes / 1048576.0)} MB"
+                            } catch (e: Exception) {
+                                status = "প্রস্তুত করা যায়নি: ${e.localizedMessage ?: "ফাইল সমস্যা"}"
+                            } finally { preparing = false }
+                        }
+                    },
+                    enabled = selectedUri != null && !preparing,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(13.dp)
+                ) {
+                    if (preparing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Rounded.FolderZip, null)
+                    Text(if (preparing) "  Chunk তৈরি হচ্ছে..." else "  ২০ MB Chunk তৈরি করো")
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Text("বর্তমান প্রজেক্ট: $projectCount", color = Muted, fontSize = 13.sp)
+        if (preparing || prepared != null) {
+            Spacer(Modifier.height(18.dp))
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        }
         Spacer(Modifier.height(12.dp))
-        Text("নোট: এই সংস্করণে ফাইল নির্বাচন ও স্থানীয় প্রজেক্ট তালিকা কাজ করছে। ক্লাউডে আপলোড ও ভিডিও রেন্ডার সংযোগ পরবর্তী ইন্টিগ্রেশন ধাপ।", color = Muted, fontSize = 12.sp)
+        Text(status, color = if (prepared != null) Color(0xFF73D49D) else Muted, fontSize = 13.sp)
+        Text("প্রজেক্ট তালিকায়: $projectCount", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        Text("এখন ZIP-কে ২০ MB অংশে ভাগ করার ব্যবস্থা যুক্ত হয়েছে। নেটওয়ার্ক আপলোড ও Render চালু করতে নিরাপদ সার্ভার গেটওয়ে সংযোগের কাজ বাকি।", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
