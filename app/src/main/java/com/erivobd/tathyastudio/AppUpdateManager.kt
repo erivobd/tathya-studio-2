@@ -51,7 +51,9 @@ class AppUpdateManager(private val activity: ComponentActivity, private val onSt
         try {
             val request = DownloadManager.Request(Uri.parse(update.apkUrl))
                 .setTitle("Tathya Studio ${update.versionName}").setDescription("নতুন সংস্করণ ডাউনলোড হচ্ছে...")
-                .setMimeType("application/vnd.android.package-archive")\n                .addRequestHeader("Authorization", "Bearer ${update.downloadToken}")\n                .addRequestHeader("Accept", "application/octet-stream")
+                .setMimeType("application/vnd.android.package-archive")
+                .addRequestHeader("Authorization", "Bearer ${update.downloadToken}")
+                .addRequestHeader("Accept", "application/octet-stream")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalFilesDir(activity, android.os.Environment.DIRECTORY_DOWNLOADS, "tathya-studio-update.apk")
             pendingDownloadId = (activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
