@@ -12,20 +12,16 @@ plugins {
 }
 
 val studioToken = System.getenv("STUDIO_TOKEN")?.trim().orEmpty()
-val studioTokenNonce: String
-val studioTokenCipher: String
-if (studioToken.isNotEmpty()) {
+val (studioTokenCipher, studioTokenNonce) = if (studioToken.isNotEmpty()) {
     val key = MessageDigest.getInstance("SHA-256").digest("com.erivobd.tathyastudio|studio-token-v1".toByteArray(Charsets.UTF_8))
     val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
     val cipher = Cipher.getInstance("AES/GCM/NoPadding")
     cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-    studioTokenCipher = Base64.getEncoder().encodeToString(cipher.doFinal(studioToken.toByteArray(Charsets.UTF_8)))
-    studioTokenNonce = Base64.getEncoder().encodeToString(nonce)
+    val encrypted = Base64.getEncoder().encodeToString(cipher.doFinal(studioToken.toByteArray(Charsets.UTF_8)))
+    encrypted to Base64.getEncoder().encodeToString(nonce)
 } else {
-    studioTokenCipher = ""
-    studioTokenNonce = ""
+    "" to ""
 }
-
 android {
     namespace = "com.erivobd.tathyastudio"
     compileSdk = 36
