@@ -12,8 +12,8 @@ android {
         applicationId = "com.erivobd.tathyastudio"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0.2-beta"
+        versionCode = 4
+        versionName = "2.0.3-beta"
     }
 
     buildFeatures { compose = true }
