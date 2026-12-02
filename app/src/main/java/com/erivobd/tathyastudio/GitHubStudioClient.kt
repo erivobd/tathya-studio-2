@@ -12,8 +12,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-data class GitHubDeviceCode(val deviceCode:String,val userCode:String,val verificationUri:String,val intervalSeconds:Int,val expiresIn:Int)
-
 class GitHubStudioClient(private val context:Context) {
     companion object {
         const val OWNER="erivobd"
@@ -23,7 +21,7 @@ class GitHubStudioClient(private val context:Context) {
     }
     private val prefs=EncryptedSharedPreferences.create(context,"tathya_secure_settings",MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
 
-    fun accessToken():String?=prefs.getString("pat_access_token",null) ?: prefs.getString("access_token",null)
+    fun accessToken():String?=prefs.getString("pat_access_token",null)
     fun saveAccessToken(token:String) { prefs.edit().putString("pat_access_token",token.trim()).remove("access_token").remove("access_expires_at").remove("refresh_token").remove("refresh_token_expires_at").apply() }
     fun clearToken(){prefs.edit().remove("pat_access_token").remove("access_token").remove("access_expires_at").remove("refresh_token").remove("refresh_token_expires_at").apply()}
     suspend fun getAuthorizedToken():String=withContext(Dispatchers.IO) { accessToken() ?: error("Settings থেকে GitHub Access Token যোগ করো") }
