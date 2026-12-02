@@ -18,6 +18,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,11 +55,11 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import android.util.Base64
 
-private val AppBg = Color(0xFF090B10)
-private val Panel = Color(0xFF151B27)
-private val PanelBlue = Color(0xFF192744)
-private val Accent = Color(0xFF6392FF)
-private val Muted = Color(0xFF9AA5B7)
+private val AppBg = Color(0xFF080D18)
+private val Panel = Color(0xA61B2B45)
+private val PanelBlue = Color(0xB3335790)
+private val Accent = Color(0xFF8AB4FF)
+private val Muted = Color(0xFFAAB8CC)
 
 private enum class AppTab(val title: String) {
     HOME("হোম"), LIBRARY("লাইব্রেরি"), SETTINGS("সেটিংস")
@@ -123,8 +125,10 @@ class MainActivity : ComponentActivity() {
                     containerColor = AppBg,
                     bottomBar = {
                         NavigationBar(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            containerColor = Color(0xD91A2435), tonalElevation = 0.dp
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                .background(Color(0xB3192A43), RoundedCornerShape(26.dp))
+                                .then(Modifier),
+                            containerColor = Color(0xB3192A43), tonalElevation = 0.dp
                         ) {
                             AppTab.entries.forEach { tab ->
                                 NavigationBarItem(
@@ -353,28 +357,38 @@ private fun PinGateScreen(
 @Composable
 private fun CatCompanion(message: String, face: String) {
     val motion = rememberInfiniteTransition(label = "cat-float")
-    val floatY by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = -7f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "cat-bounce"
-    )
+    val floatY by motion.animateFloat(0f, -9f, infiniteRepeatable(tween(760, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "cat-bounce")
+    val blink by motion.animateFloat(1f, .18f, infiniteRepeatable(tween(140, delayMillis = 2400), RepeatMode.Reverse), label = "cat-blink")
     Surface(
         modifier = Modifier.fillMaxWidth().offset(y = floatY.dp),
-        color = Color.White.copy(alpha = 0.065f),
-        contentColor = Color.White,
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.13f))
+        color = Color.White.copy(alpha = .075f), contentColor = Color.White,
+        shape = RoundedCornerShape(25.dp), border = BorderStroke(1.dp, Color.White.copy(alpha = .22f)),
+        shadowElevation = 12.dp
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(face, fontSize = 36.sp)
+        Row(Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(62.dp)) {
+                val w = size.width; val h = size.height
+                val head = Path().apply {
+                    moveTo(w*.16f,h*.42f); lineTo(w*.12f,h*.08f); lineTo(w*.39f,h*.25f)
+                    quadraticTo(w*.5f,h*.19f,w*.61f,h*.25f); lineTo(w*.88f,h*.08f); lineTo(w*.84f,h*.43f)
+                    quadraticTo(w*.96f,h*.82f,w*.5f,h*.91f); quadraticTo(w*.04f,h*.82f,w*.16f,h*.42f); close()
+                }
+                drawPath(head, Color(0xFFFFD58A))
+                drawCircle(Color(0xFFFFA9A0), w*.105f, androidx.compose.ui.geometry.Offset(w*.25f,h*.25f))
+                drawCircle(Color(0xFFFFA9A0), w*.105f, androidx.compose.ui.geometry.Offset(w*.75f,h*.25f))
+                drawCircle(Color(0xFF24344E), w*.045f*blink, androidx.compose.ui.geometry.Offset(w*.36f,h*.55f))
+                drawCircle(Color(0xFF24344E), w*.045f*blink, androidx.compose.ui.geometry.Offset(w*.64f,h*.55f))
+                drawCircle(Color(0xFFE88791), w*.045f, androidx.compose.ui.geometry.Offset(w*.5f,h*.67f))
+                drawLine(Color(0xFF8B5960), androidx.compose.ui.geometry.Offset(w*.5f,h*.70f), androidx.compose.ui.geometry.Offset(w*.5f,h*.76f), 2.dp.toPx())
+                drawLine(Color(0xFF8B5960), androidx.compose.ui.geometry.Offset(w*.5f,h*.76f), androidx.compose.ui.geometry.Offset(w*.43f,h*.79f), 2.dp.toPx())
+                drawLine(Color(0xFF8B5960), androidx.compose.ui.geometry.Offset(w*.5f,h*.76f), androidx.compose.ui.geometry.Offset(w*.57f,h*.79f), 2.dp.toPx())
+                drawLine(Color(0xFFB77B69), androidx.compose.ui.geometry.Offset(w*.12f,h*.64f), androidx.compose.ui.geometry.Offset(w*.32f,h*.66f), 1.5.dp.toPx())
+                drawLine(Color(0xFFB77B69), androidx.compose.ui.geometry.Offset(w*.68f,h*.66f), androidx.compose.ui.geometry.Offset(w*.88f,h*.64f), 1.5.dp.toPx())
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("মিনি ক্যাট", color = Color(0xFFB8CCFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(message, color = Color(0xFFE9EFFB), fontSize = 13.sp, lineHeight = 19.sp)
+                Text("মিনি ক্যাট  •  তোমার সহকারী", color = Color(0xFFB8D0FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(message, color = Color(0xFFF0F5FF), fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
     }
@@ -397,10 +411,11 @@ private fun StudioTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun ScreenFrame(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.fillMaxSize().statusBarsPadding().background(Brush.verticalGradient(listOf(Color(0xFF101B30), AppBg, Color(0xFF080A10)))).padding(horizontal = 20.dp, vertical = 18.dp),
-        content = content
-    )
+    Box(modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF152B4A), Color(0xFF0A1222), Color(0xFF070B13))))) {
+        Box(Modifier.align(Alignment.TopEnd).size(310.dp).offset(x = 115.dp, y = (-75).dp).background(Brush.radialGradient(listOf(Color(0x665B9BFF), Color.Transparent)), CircleShape))
+        Box(Modifier.align(Alignment.BottomStart).size(270.dp).offset(x = (-110).dp, y = 80.dp).background(Brush.radialGradient(listOf(Color(0x443C70C8), Color.Transparent)), CircleShape))
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 19.dp, vertical = 17.dp), content = content)
+    }
 }
 
 @Composable
@@ -482,7 +497,7 @@ private fun ProjectsScreen(modifier: Modifier, projects: List<LocalProject>, onA
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(projects) { project ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, Color.White.copy(alpha = .13f))) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.FolderZip, null, tint = Accent, modifier = Modifier.size(28.dp))
                             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -539,7 +554,7 @@ private fun UploadScreen(
         Spacer(Modifier.height(18.dp))
         Text("নতুন ভিডিও তৈরি করুন", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("একটি Remotion ZIP নির্বাচন করে RENDER চাপো।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, Color.White.copy(alpha = .14f)), elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(color = Accent.copy(alpha = .15f), shape = RoundedCornerShape(18.dp)) {
                     Icon(Icons.Rounded.CloudUpload, null, tint = Accent, modifier = Modifier.padding(20.dp).size(36.dp))
