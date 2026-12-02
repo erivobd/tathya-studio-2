@@ -9,7 +9,7 @@ import java.security.MessageDigest
 
 /**
  * Streams a ZIP into 20 MiB temporary parts without loading the whole archive into memory.
- * The parts are kept in app cache until the upload gateway confirms receipt.
+ * The parts are kept in app cache until GitHub Release confirms receipt.
  */
 object ZipChunker {
     const val CHUNK_SIZE_BYTES: Int = 20 * 1024 * 1024
