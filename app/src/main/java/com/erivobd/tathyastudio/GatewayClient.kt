@@ -30,7 +30,12 @@ class GatewayClient(baseUrl: String, private val accessCode: String) {
         return JSONObject(text)
     }
 
-    fun ping(): JSONObject {\n        val c = connection("/health", "GET")\n        return readJson(c).also { c.disconnect() }\n    }\n\n    fun createJob(): String {
+    fun ping(): JSONObject {
+        val c = connection("/health", "GET")
+        return readJson(c).also { c.disconnect() }
+    }
+
+    fun createJob(): String {
         val c = connection("/api/jobs", "POST", "application/json")
         c.doOutput = true
         c.outputStream.use { it.write("{}".toByteArray()) }
