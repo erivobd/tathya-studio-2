@@ -21,6 +21,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -126,8 +128,8 @@ class MainActivity : ComponentActivity() {
                     bottomBar = {
                         NavigationBar(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-                                .background(Color(0xB3192A43), RoundedCornerShape(26.dp))
-                                .then(Modifier),
+                                .clip(RoundedCornerShape(26.dp))
+                                .border(BorderStroke(1.dp, Color.White.copy(alpha = .18f)), RoundedCornerShape(26.dp)), 
                             containerColor = Color(0xB3192A43), tonalElevation = 0.dp
                         ) {
                             AppTab.entries.forEach { tab ->
@@ -485,6 +487,8 @@ private fun StatCard(title: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun ProjectsScreen(modifier: Modifier, projects: List<LocalProject>, onAdd: () -> Unit) {
     ScreenFrame(modifier) {
+        CatCompanion("তোমার সব প্রজেক্ট এক জায়গায় গুছিয়ে রাখছি। নতুন ZIP যোগ করতে পারো।", "😺")
+        Spacer(Modifier.height(18.dp))
         Text("লাইব্রেরি", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("এই ডিভাইসে যোগ করা প্রজেক্ট ফাইল", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
@@ -692,6 +696,8 @@ private fun SettingsScreen(
     onCheckUpdates: () -> Unit
 ) {
     ScreenFrame(modifier) {
+        CatCompanion("সেটিংস থেকে স্টুডিওর পছন্দ ও সংযোগ নিয়ন্ত্রণ করতে পারো।", "😸")
+        Spacer(Modifier.height(18.dp))
         Text("সেটিংস", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("অ্যাপের সংযোগ ও পছন্দসমূহ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
