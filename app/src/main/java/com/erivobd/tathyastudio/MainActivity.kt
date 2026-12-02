@@ -242,7 +242,8 @@ class MainActivity : ComponentActivity() {
                 githubConnected = true
                 githubAuthMessage = "GitHub সংযোগ সফল হয়েছে।"
                 deviceUserCode = null
-                Toast.makeText(this@MainActivity, "GitHub সংযোগ সফল", Toast.LENGTH_LONG).show()\n                checkAppUpdates(silent = true)
+                Toast.makeText(this@MainActivity, "GitHub সংযোগ সফল", Toast.LENGTH_LONG).show()
+                checkAppUpdates(silent = true)
             } catch (e: Exception) {
                 githubAuthMessage = e.localizedMessage ?: "GitHub সংযোগ ব্যর্থ"
                 deviceUserCode = null
