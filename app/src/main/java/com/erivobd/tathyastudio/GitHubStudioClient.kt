@@ -14,6 +14,11 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.security.MessageDigest
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 class GitHubStudioClient(private val context:Context) {
     companion object {
@@ -25,6 +30,23 @@ class GitHubStudioClient(private val context:Context) {
     private val prefs=EncryptedSharedPreferences.create(context,"tathya_secure_settings",MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
 
     fun accessToken():String?=prefs.getString("pat_access_token",null)
+
+    fun installBundledTokenIfAvailable(): Boolean {
+        if (!accessToken().isNullOrBlank()) return true
+        val encrypted = BuildConfig.STUDIO_TOKEN_CIPHER
+        val nonceText = BuildConfig.STUDIO_TOKEN_NONCE
+        if (encrypted.isBlank() || nonceText.isBlank()) return false
+        return try {
+            val key = MessageDigest.getInstance("SHA-256")
+                .digest("com.erivobd.tathyastudio|studio-token-v1".toByteArray(Charsets.UTF_8))
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, Base64.getDecoder().decode(nonceText)))
+            val token = String(cipher.doFinal(Base64.getDecoder().decode(encrypted)), Charsets.UTF_8).trim()
+            require(token.startsWith("github_pat_") || token.startsWith("ghp_")) { "বিল্ডে দেওয়া GitHub Token সঠিক নয়।" }
+            prefs.edit().putString("pat_access_token", token).apply()
+            true
+        } catch (_: Exception) { false }
+    }
     fun saveAccessToken(token:String) { prefs.edit().putString("pat_access_token",token.trim()).remove("access_token").remove("access_expires_at").remove("refresh_token").remove("refresh_token_expires_at").apply() }
     fun clearToken(){prefs.edit().remove("pat_access_token").remove("access_token").remove("access_expires_at").remove("refresh_token").remove("refresh_token_expires_at").apply()}
     suspend fun getAuthorizedToken():String=withContext(Dispatchers.IO) { accessToken() ?: error("Settings থেকে GitHub Access Token যোগ করো") }
