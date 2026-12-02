@@ -6,6 +6,8 @@ import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 const execFileAsync = promisify(execFile);
 
 const app = express();
@@ -122,6 +124,7 @@ app.get("/api/jobs/:id", async (req, res) => {
 });
 app.get("/api/jobs/:id/video", async (req, res) => {
   try {
+    if (!validId(req.params.id)) return res.status(400).json({ error: "অবৈধ Job ID" });
     const release = await gh.rest.repos.getReleaseByTag({ owner: OWNER, repo: REPO, tag: `render-${req.params.id}` });
     const asset = release.data.assets.find(a => a.name.endsWith(".mp4"));
     if (!asset) return res.status(404).json({ error: "MP4 পাওয়া যায়নি" });
@@ -129,12 +132,13 @@ app.get("/api/jobs/:id/video", async (req, res) => {
     if (!response.ok) return res.status(response.status).end();
     res.setHeader("Content-Type", "video/mp4");
     res.setHeader("Content-Disposition", `attachment; filename="TathyaStudio-${req.params.id}.mp4"`);
-    response.body.pipeTo(new WritableStream({ write(chunk) { res.write(Buffer.from(chunk)); }, close() { res.end(); }, abort() { res.end(); } }));
+    await pipeline(Readable.fromWeb(response.body), res);
   } catch (e) { apiError(res, e); }
 });
 app.delete("/api/jobs/:id", async (req, res) => {
   try {
     const id = req.params.id;
+    if (!validId(id)) return res.status(400).json({ error: "অবৈধ Job ID" });
     for (const tag of [`src-${id}`, `render-${id}`]) {
       try { const r = await gh.rest.repos.getReleaseByTag({ owner: OWNER, repo: REPO, tag }); await gh.rest.repos.deleteRelease({ owner: OWNER, repo: REPO, release_id: r.data.id }); await gh.rest.git.deleteRef({ owner: OWNER, repo: REPO, ref: `tags/${tag}` }); } catch {}
     }
