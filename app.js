@@ -16,7 +16,8 @@ async function load(){
       const data=await response.json();
       if(!Array.isArray(data.videos))throw new Error("Invalid video catalogue");
       state.videos=data.videos;
-      ["shorts","main","archive"].forEach(key=>$(key+"Count").textContent=(data.counts?.[key]??state.videos.filter(v=>v.channel===key).length).toLocaleString("bn-BD"));
+      const countIds={shorts:"shortCount",main:"mainCount",archive:"archiveCount"};
+      Object.entries(countIds).forEach(([key,id])=>{const el=$(id);if(el)el.textContent=(data.counts?.[key]??state.videos.filter(v=>v.channel===key).length).toLocaleString("bn-BD");});
       $("totalCount").textContent=state.videos.length.toLocaleString("bn-BD");
       render();
       return;
