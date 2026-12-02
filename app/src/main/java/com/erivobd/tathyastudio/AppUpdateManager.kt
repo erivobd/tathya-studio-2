@@ -95,6 +95,15 @@ class AppUpdateManager(
 
     fun downloadAndInstall() {
         val update = currentUpdate ?: return
+        if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+            val permissionIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${activity.packageName}")
+            )
+            activity.startActivity(permissionIntent)
+            onStatus("ইনস্টল অনুমতি চালু করে অ্যাপে ফিরে এসে Update Now চাপো।")
+            return
+        }
         try {
             val request = DownloadManager.Request(Uri.parse(update.apkUrl))
                 .setTitle("Tathya Studio ${update.versionName}")
@@ -118,15 +127,6 @@ class AppUpdateManager(
         val manager = activity.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val apkUri = manager.getUriForDownloadedFile(id) ?: run {
             onStatus("APK ডাউনলোড ব্যর্থ হয়েছে। আবার চেষ্টা করো।")
-            return
-        }
-        if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
-            val permissionIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${activity.packageName}")
-            )
-            activity.startActivity(permissionIntent)
-            onStatus("এই অ্যাপ থেকে ইনস্টল করার অনুমতি চালু করে ফিরে এসো।")
             return
         }
         val installIntent = Intent(Intent.ACTION_VIEW).apply {
