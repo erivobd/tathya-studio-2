@@ -90,7 +90,7 @@ class GitHubStudioClient(private val context:Context) {
                 "slow_down"->{interval+=5;onWaiting()}
                 "expired_token"->error("Device code-এর মেয়াদ শেষ। আবার Connect চাপো।")
                 "access_denied"->error("GitHub অনুমতি বাতিল করেছে।")
-                else->if(code !in 200..299)error(j.optString("error_description","GitHub login failed"))
+                else->error(j.optString("error_description",j.optString("error","GitHub login failed")))
             }
         }
         error("সময় শেষ হয়েছে। আবার GitHub Connect চাপো।")
