@@ -262,7 +262,6 @@ jobs:
           tag_name: render-${{ github.event.inputs.render_id }}
           name: Render ${{ github.event.inputs.render_id }}
           files: /tmp/output.mp4
-        env:
           token: ${{ secrets.GH_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Mark Render as Complete
