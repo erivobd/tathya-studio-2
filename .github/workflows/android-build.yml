@@ -18,6 +18,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate Gateway JavaScript
+        run: |
+          node --check gateway/server.js
+          node -e "JSON.parse(require('fs').readFileSync('gateway/package.json', 'utf8'))"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
