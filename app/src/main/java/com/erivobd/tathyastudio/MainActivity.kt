@@ -35,6 +35,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import android.util.Base64
 
 private val AppBg = Color(0xFF090B10)
 private val Panel = Color(0xFF151B27)
@@ -56,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var githubToken by mutableStateOf("")
     private var connectionMessage by mutableStateOf("")
     private var connectionBusy by mutableStateOf(false)
+    private var isUnlocked by mutableStateOf(false)
 
     private val prefs by lazy { securePreferences(this) }
 
@@ -84,7 +90,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             StudioTheme {
-                Scaffold(
+                if (!isUnlocked) {
+                    PinGateScreen(
+                        hasPin = prefs.contains("pin_hash"),
+                        onUnlock = { isUnlocked = true },
+                        onSavePin = { pin -> saveAppPin(pin); isUnlocked = true },
+                        onVerifyPin = { pin -> verifyAppPin(pin) }
+                    )
+                } else Scaffold(
                     containerColor = AppBg,
                     bottomBar = {
                         NavigationBar(containerColor = Color(0xFF111722), tonalElevation = 0.dp) {
@@ -151,6 +164,31 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+
+    private fun saveAppPin(pin: String) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = derivePinHash(pin, salt)
+        prefs.edit()
+            .putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putString("pin_hash", Base64.encodeToString(hash, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun verifyAppPin(pin: String): Boolean {
+        val saltText = prefs.getString("pin_salt", null) ?: return false
+        val hashText = prefs.getString("pin_hash", null) ?: return false
+        return try {
+            val salt = Base64.decode(saltText, Base64.NO_WRAP)
+            val expected = Base64.decode(hashText, Base64.NO_WRAP)
+            MessageDigest.isEqual(expected, derivePinHash(pin, salt))
+        } catch (_: Exception) { false }
+    }
+
+    private fun derivePinHash(pin: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, 160_000, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
 
     private fun loadSettings() {
@@ -221,6 +259,63 @@ private fun securePreferences(context: Context) =
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
+
+
+@Composable
+private fun PinGateScreen(
+    hasPin: Boolean,
+    onUnlock: () -> Unit,
+    onSavePin: (String) -> Unit,
+    onVerifyPin: (String) -> Boolean
+) {
+    var pin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().background(AppBg).statusBarsPadding().navigationBarsPadding().padding(26.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(color = PanelBlue, shape = RoundedCornerShape(24.dp)) {
+            Icon(Icons.Rounded.Lock, null, tint = Accent, modifier = Modifier.padding(22.dp).size(42.dp))
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("TATHYA STUDIO", color = Muted, fontSize = 12.sp, letterSpacing = 2.sp)
+        Text(if (hasPin) "নিরাপদ প্রবেশ" else "অ্যাপের PIN তৈরি করুন", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Text(if (hasPin) "আপনার নির্ধারিত PIN দিয়ে প্রবেশ করুন" else "শুধু তুমি জানবে এমন ৪ থেকে ৮ সংখ্যার PIN দাও", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = pin, onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) pin = it; error = "" },
+            modifier = Modifier.fillMaxWidth(), label = { Text(if (hasPin) "PIN" else "নতুন PIN") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation()
+        )
+        if (!hasPin) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = confirmPin, onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) confirmPin = it; error = "" },
+                modifier = Modifier.fillMaxWidth(), label = { Text("PIN আবার লিখুন") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation()
+            )
+        }
+        if (error.isNotBlank()) Text(error, color = Color(0xFFFF8A8A), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = {
+                if (hasPin) {
+                    if (onVerifyPin(pin)) onUnlock() else error = "PIN সঠিক নয়। আবার চেষ্টা করো।"
+                } else {
+                    if (pin.length < 4) error = "কমপক্ষে ৪ সংখ্যার PIN দাও।"
+                    else if (pin != confirmPin) error = "দুটি PIN মিলছে না।"
+                    else onSavePin(pin)
+                }
+            },
+            enabled = pin.length >= 4 && (hasPin || confirmPin.length >= 4),
+            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+        ) { Text(if (hasPin) "অ্যাপ খুলুন" else "PIN সংরক্ষণ করুন") }
+        Spacer(Modifier.height(14.dp))
+        Text("PIN ডিভাইসের এনক্রিপ্টেড স্টোরেজে হ্যাশ আকারে সংরক্ষিত থাকে।", color = Muted, fontSize = 11.sp)
+    }
+}
 
 @Composable
 private fun StudioTheme(content: @Composable () -> Unit) {
