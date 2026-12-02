@@ -6,6 +6,9 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -50,7 +53,7 @@ class GitHubStudioClient(private val context:Context) {
         } finally { c.disconnect() }
     }
 
-    suspend fun createRenderJob(chunks:List<ZipChunker.Chunk>,onChunk:(Int,Int)->Unit):String=withContext(Dispatchers.IO){
+    suspend fun createRenderJob(chunks:List<ZipChunker.Chunk>,speed:TransferSpeed,onChunk:(Int,Int)->Unit):String=withContext(Dispatchers.IO){
         val token=accessToken()?:error("Settings থেকে GitHub Access Token যোগ করো")
         val id=UUID.randomUUID().toString()
         val tag="src-$id"
@@ -60,25 +63,33 @@ class GitHubStudioClient(private val context:Context) {
         val (rc,rb)=request("$API/repos/$OWNER/$REPO/releases","POST",token,create.toString())
         if(rc !in 200..299)error("GitHub Release তৈরি হয়নি: HTTP $rc $rb")
         val release=JSONObject(rb);val uploadUrl=release.getString("upload_url").substringBefore("{")
-        chunks.forEachIndexed{index,chunk->
-            val assetName="chunk-%04d.bin".format(index)
-            val url=uploadUrl+"?name="+Uri.encode(assetName)
-            val (uc,ub)=uploadFile(url,token,chunk.file)
-            if(uc !in 200..299)error("Chunk ${index+1} আপলোড হয়নি: HTTP $uc $ub")
-            onChunk(index+1,chunks.size)
+        val completed = java.util.concurrent.atomic.AtomicInteger(0)
+        coroutineScope {
+            chunks.mapIndexed { index, chunk ->
+                async(Dispatchers.IO) {
+                    val task = suspend {
+                        val assetName = "chunk-%04d.bin".format(index)
+                        val url = uploadUrl + "?name=" + Uri.encode(assetName)
+                        val (uc, ub) = uploadFile(url, token, chunk.file, speed.bufferBytes)
+                        if (uc !in 200..299) error("Chunk ${index+1} আপলোড হয়নি: HTTP $uc $ub")
+                        onChunk(completed.incrementAndGet(), chunks.size)
+                    }
+                    task()
+                }.also { if (speed == TransferSpeed.LOW) it.await() }
+            }.awaitAll()
         }
         val dispatch=JSONObject().put("ref","main").put("inputs",JSONObject().put("render_id",id).put("source_tag",tag).put("composition_id","Main").put("crf","20"))
         val (dc,db)=request("$API/repos/$OWNER/$REPO/actions/workflows/render.yml/dispatches","POST",token,dispatch.toString())
         if(dc !in 200..299)error("GitHub Actions চালু হয়নি: HTTP $dc $db")
         id
     }
-    private fun uploadFile(url:String,token:String,file:File):Pair<Int,String>{
+    private fun uploadFile(url:String,token:String,file:File,bufferBytes:Int):Pair<Int,String>{
         val c=(URL(url).openConnection() as HttpURLConnection)
         try{
             c.requestMethod="POST";c.doOutput=true;c.connectTimeout=30000;c.readTimeout=180000
             c.setRequestProperty("Authorization","Bearer $token");c.setRequestProperty("Accept","application/vnd.github+json")
             c.setRequestProperty("Content-Type","application/octet-stream");c.setFixedLengthStreamingMode(file.length())
-            file.inputStream().use{input->c.outputStream.use{out->input.copyTo(out,256*1024)}}
+            file.inputStream().use{input->c.outputStream.use{out->input.copyTo(out,bufferBytes)}}
             val code=c.responseCode;val s=if(code in 200..299)c.inputStream else c.errorStream
             return code to (s?.bufferedReader()?.use{it.readText()}.orEmpty())
         }finally{c.disconnect()}
@@ -90,7 +101,7 @@ class GitHubStudioClient(private val context:Context) {
         val release=JSONObject(body);val notes=runCatching{JSONObject(release.optString("body","{}"))}.getOrDefault(JSONObject())
         notes.optJSONObject("progress")?:JSONObject().put("status","queued").put("percent",0).put("stage","কিউতে আছে").put("detail","")
     }
-    suspend fun downloadRenderedVideo(id:String,destination:File)=withContext(Dispatchers.IO){
+    suspend fun downloadRenderedVideo(id:String,destination:File,speed:TransferSpeed)=withContext(Dispatchers.IO){
         val token=accessToken()?:error("GitHub Token নেই")
         val (code,body)=request("$API/repos/$OWNER/$REPO/releases/tags/render-$id","GET",token)
         if(code !in 200..299)error("MP4 Release পাওয়া যায়নি: HTTP $code")
@@ -101,7 +112,7 @@ class GitHubStudioClient(private val context:Context) {
             conn.setRequestProperty("Authorization","Bearer $token");conn.setRequestProperty("Accept","application/octet-stream")
             conn.setRequestProperty("X-GitHub-Api-Version","2022-11-28")
             if(conn.responseCode !in 200..299)error("MP4 ডাউনলোড ব্যর্থ: HTTP ${conn.responseCode}")
-            conn.inputStream.use{input->destination.outputStream().buffered().use{output->input.copyTo(output,256*1024)}}
+            conn.inputStream.use{input->destination.outputStream().buffered().use{output->input.copyTo(output,speed.bufferBytes)}}
         }finally{conn.disconnect()}
     }
 }
