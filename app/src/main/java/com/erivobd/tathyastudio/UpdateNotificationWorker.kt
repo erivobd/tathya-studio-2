@@ -86,7 +86,7 @@ class UpdateNotificationWorker(
         private const val MANIFEST_URL =
             "https://raw.githubusercontent.com/erivobd/Erivo/main/tathya-studio-updates/latest.json"
         private const val CHANNEL_ID = "tathya_app_updates"
-        private const val NOTIFICATION_ID = 7310
+        private const val NOTIFICATION_ID = 7210
 
         fun schedule(context: Context) {
             val constraints = Constraints.Builder()
