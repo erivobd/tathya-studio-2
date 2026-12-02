@@ -1,6 +1,6 @@
 package com.erivobd.tathyastudio
 
-import android.content.Context
+import android.content.Context\nimport androidx.security.crypto.EncryptedSharedPreferences\nimport androidx.security.crypto.MasterKey
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -21,7 +21,7 @@ class GitHubStudioClient(private val context:Context) {
         const val API="https://api.github.com"
         const val CHUNK_BYTES=20L*1024L*1024L
     }
-    private val prefs=context.getSharedPreferences("github_device_auth",Context.MODE_PRIVATE)
+    private val prefs=EncryptedSharedPreferences.create(context,"tathya_secure_settings",MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     fun accessToken():String?=prefs.getString("access_token",null)
     fun saveToken(token:String){prefs.edit().putString("access_token",token).apply()}
     fun clearToken(){prefs.edit().remove("access_token").apply()}
