@@ -1,6 +1,7 @@
 package com.erivobd.tathyastudio
 
-import android.content.Context\nimport androidx.security.crypto.EncryptedSharedPreferences\nimport androidx.security.crypto.MasterKey
+import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences\nimport androidx.security.crypto.MasterKey
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
