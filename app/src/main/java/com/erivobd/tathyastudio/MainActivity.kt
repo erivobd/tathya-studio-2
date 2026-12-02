@@ -83,7 +83,6 @@ class MainActivity : ComponentActivity() {
     private var updateBusy by mutableStateOf(false)
     private lateinit var updateManager: AppUpdateManager
 
-    private val prefs by lazy { securePreferences(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,9 +118,7 @@ class MainActivity : ComponentActivity() {
             StudioTheme {
                 if (!isUnlocked) {
                     PinGateScreen(
-                        hasPin = prefs.contains("pin_hash"),
                         onUnlock = { isUnlocked = true },
-                        onSavePin = { pin -> saveAppPin(pin); isUnlocked = true },
                         onVerifyPin = { pin -> verifyAppPin(pin) }
                     )
                 } else Scaffold(
@@ -235,21 +232,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun saveAppPin(pin: String) {
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val hash = derivePinHash(pin, salt)
-        prefs.edit()
-            .putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString("pin_hash", Base64.encodeToString(hash, Base64.NO_WRAP))
-            .apply()
-    }
-
     private fun verifyAppPin(pin: String): Boolean {
-        val saltText = prefs.getString("pin_salt", null) ?: return false
-        val hashText = prefs.getString("pin_hash", null) ?: return false
+        // Fixed owner PIN is stored only as a salted PBKDF2 hash, not as plaintext.
+        val salt = Base64.decode("pMF+K51gNfjCcUpuC5PVLw==", Base64.NO_WRAP)
+        val expected = Base64.decode("6h6YLzGY4xTuxr5zxVfaPXvJ67eBWQVe3gK3lNVvdEU=", Base64.NO_WRAP)
         return try {
-            val salt = Base64.decode(saltText, Base64.NO_WRAP)
-            val expected = Base64.decode(hashText, Base64.NO_WRAP)
             MessageDigest.isEqual(expected, derivePinHash(pin, salt))
         } catch (_: Exception) { false }
     }
@@ -285,57 +272,94 @@ private fun securePreferences(context: Context) =
 
 @Composable
 private fun PinGateScreen(
-    hasPin: Boolean,
     onUnlock: () -> Unit,
-    onSavePin: (String) -> Unit,
     onVerifyPin: (String) -> Boolean
 ) {
     var pin by remember { mutableStateOf("") }
-    var confirmPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+
+    fun enterDigit(value: String) {
+        if (pin.length < 8) {
+            pin += value
+            error = ""
+        }
+    }
+    fun submitPin() {
+        if (pin.length != 8) {
+            error = "৮ সংখ্যার PIN সম্পূর্ণ করো।"
+            return
+        }
+        if (onVerifyPin(pin)) onUnlock()
+        else {
+            pin = ""
+            error = "PIN সঠিক নয়। আবার চেষ্টা করো।"
+        }
+    }
+
     Column(
-        Modifier.fillMaxSize().background(AppBg).statusBarsPadding().navigationBarsPadding().padding(26.dp),
+        Modifier.fillMaxSize().background(AppBg).statusBarsPadding().navigationBarsPadding()
+            .padding(horizontal = 30.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(color = PanelBlue, shape = RoundedCornerShape(24.dp)) {
-            Icon(Icons.Rounded.Lock, null, tint = Accent, modifier = Modifier.padding(22.dp).size(42.dp))
+            Icon(Icons.Rounded.Lock, null, tint = Accent, modifier = Modifier.padding(20.dp).size(38.dp))
         }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         Text("TATHYA STUDIO", color = Muted, fontSize = 12.sp, letterSpacing = 2.sp)
-        Text(if (hasPin) "নিরাপদ প্রবেশ" else "অ্যাপের PIN তৈরি করুন", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-        Text(if (hasPin) "আপনার নির্ধারিত PIN দিয়ে প্রবেশ করুন" else "শুধু তুমি জানবে এমন ৪ থেকে ৮ সংখ্যার PIN দাও", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = pin, onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) pin = it; error = "" },
-            modifier = Modifier.fillMaxWidth(), label = { Text(if (hasPin) "PIN" else "নতুন PIN") },
-            singleLine = true, visualTransformation = PasswordVisualTransformation()
-        )
-        if (!hasPin) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = confirmPin, onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) confirmPin = it; error = "" },
-                modifier = Modifier.fillMaxWidth(), label = { Text("PIN আবার লিখুন") },
-                singleLine = true, visualTransformation = PasswordVisualTransformation()
-            )
+        Text("নিরাপদ প্রবেশ", fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        Text("প্রবেশ করতে তোমার PIN দাও", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(22.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            repeat(8) { index ->
+                Box(
+                    Modifier.size(11.dp).clip(CircleShape)
+                        .background(if (index < pin.length) Accent else Color(0xFF34445D))
+                )
+            }
         }
-        if (error.isNotBlank()) Text(error, color = Color(0xFFFF8A8A), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-        Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = {
-                if (hasPin) {
-                    if (onVerifyPin(pin)) onUnlock() else error = "PIN সঠিক নয়। আবার চেষ্টা করো।"
-                } else {
-                    if (pin.length < 4) error = "কমপক্ষে ৪ সংখ্যার PIN দাও।"
-                    else if (pin != confirmPin) error = "দুটি PIN মিলছে না।"
-                    else onSavePin(pin)
+        if (error.isNotBlank()) {
+            Text(error, color = Color(0xFFFF8A8A), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        } else {
+            Spacer(Modifier.height(12.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+
+        @Composable
+        fun KeyRow(keys: List<String>) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                keys.forEach { key ->
+                    val isAction = key == "⌫" || key == "✓"
+                    Button(
+                        onClick = {
+                            when (key) {
+                                "⌫" -> { if (pin.isNotEmpty()) pin = pin.dropLast(1); error = "" }
+                                "✓" -> submitPin()
+                                else -> enterDigit(key)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(58.dp),
+                        shape = RoundedCornerShape(17.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isAction) PanelBlue else Color(0xFF1A2940),
+                            contentColor = if (isAction) Accent else Color.White
+                        ),
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text(key, fontSize = if (key == "✓" || key == "⌫") 22.sp else 23.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-            },
-            enabled = pin.length >= 4 && (hasPin || confirmPin.length >= 4),
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-        ) { Text(if (hasPin) "অ্যাপ খুলুন" else "PIN সংরক্ষণ করুন") }
-        Spacer(Modifier.height(14.dp))
-        Text("PIN ডিভাইসের এনক্রিপ্টেড স্টোরেজে হ্যাশ আকারে সংরক্ষিত থাকে।", color = Muted, fontSize = 11.sp)
+            }
+        }
+        KeyRow(listOf("1", "2", "3"))
+        Spacer(Modifier.height(10.dp))
+        KeyRow(listOf("4", "5", "6"))
+        Spacer(Modifier.height(10.dp))
+        KeyRow(listOf("7", "8", "9"))
+        Spacer(Modifier.height(10.dp))
+        KeyRow(listOf("⌫", "0", "✓"))
+        Spacer(Modifier.height(18.dp))
+        Text("Tathya Studio 2.0 • Private Workspace", color = Color(0xFF667184), fontSize = 10.sp, letterSpacing = .5.sp)
     }
 }
 
