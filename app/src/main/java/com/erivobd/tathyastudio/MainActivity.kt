@@ -62,6 +62,10 @@ class MainActivity : ComponentActivity() {
     private var connectionMessage by mutableStateOf("")
     private var connectionBusy by mutableStateOf(false)
     private var isUnlocked by mutableStateOf(false)
+    private var updateDialog by mutableStateOf<StudioUpdate?>(null)
+    private var updateStatus by mutableStateOf("আপডেট পরীক্ষা করা হয়নি")
+    private var updateBusy by mutableStateOf(false)
+    private lateinit var updateManager: AppUpdateManager
 
     private val prefs by lazy { securePreferences(this) }
 
@@ -76,6 +80,10 @@ class MainActivity : ComponentActivity() {
         }
         loadSettings()
         loadProjects()
+        updateManager = AppUpdateManager(this) { status -> runOnUiThread { updateStatus = status } }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7211)
+        }
 
         val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             if (uri != null) {
@@ -158,14 +166,42 @@ class MainActivity : ComponentActivity() {
                             onRepoChange = { githubRepo = it },
                             onTokenChange = { githubToken = it },
                             onSave = { saveSettings(); connectionMessage = "সেটিংস নিরাপদে সংরক্ষণ করা হয়েছে" },
-                            onTest = { testGitHubConnection() }
+                            onTest = { testGitHubConnection() },
+                            updateStatus = updateStatus,
+                            updateBusy = updateBusy,
+                            onCheckUpdates = { checkAppUpdates() }
+                        )
+                    }
+                    updateDialog?.let { update ->
+                        AlertDialog(
+                            onDismissRequest = { updateDialog = null },
+                            title = { Text("নতুন আপডেট পাওয়া গেছে") },
+                            text = { Text("Tathya Studio ${update.versionName}\\n\\n${update.releaseNotes}") },
+                            confirmButton = { TextButton(onClick = { updateDialog = null; updateManager.downloadAndInstall() }) { Text("Update Now") } },
+                            dismissButton = { TextButton(onClick = { updateDialog = null }) { Text("পরে") } }
                         )
                     }
                 }
             }
         }
+        lifecycleScope.launch { checkAppUpdates(silent = true) }
     }
 
+    private fun checkAppUpdates(silent: Boolean = false) {
+        if (updateBusy) return
+        updateBusy = true
+        lifecycleScope.launch {
+            val update = updateManager.checkForUpdate()
+            updateBusy = false
+            updateDialog = update
+            if (update == null && !silent) Toast.makeText(this@MainActivity, updateStatus, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onDestroy() {
+        if (::updateManager.isInitialized) updateManager.release()
+        super.onDestroy()
+    }
 
     private fun saveAppPin(pin: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
@@ -474,7 +510,10 @@ private fun SettingsScreen(
     onRepoChange: (String) -> Unit,
     onTokenChange: (String) -> Unit,
     onSave: () -> Unit,
-    onTest: () -> Unit
+    onTest: () -> Unit,
+    updateStatus: String,
+    updateBusy: Boolean,
+    onCheckUpdates: () -> Unit
 ) {
     ScreenFrame(modifier) {
         Text("সেটিংস", fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -505,6 +544,15 @@ private fun SettingsScreen(
                 }
             }
             if (message.isNotBlank()) item { Text(message, color = if (message.contains("সফল")) Color(0xFF73D49D) else Muted, fontSize = 12.sp) }
+            item {
+                HorizontalDivider(color = Color(0xFF273143), modifier = Modifier.padding(vertical = 8.dp))
+                Text("অ্যাপ আপডেট", fontWeight = FontWeight.SemiBold)
+                Text(updateStatus, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+                OutlinedButton(onClick = onCheckUpdates, enabled = !updateBusy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    if (updateBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.SystemUpdate, null)
+                    Text("  আপডেট পরীক্ষা করুন")
+                }
+            }
             item {
                 HorizontalDivider(color = Color(0xFF273143), modifier = Modifier.padding(vertical = 8.dp))
                 Text("অ্যাপ তথ্য", fontWeight = FontWeight.SemiBold)
