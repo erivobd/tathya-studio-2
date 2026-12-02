@@ -39,7 +39,7 @@ jobs:
       SOURCE_TAG: ${{ github.event.inputs.source_tag }}
       UPLOAD_BRANCH: ${{ github.event.inputs.upload_branch }}
       ZIP_URL: ${{ github.event.inputs.zip_url }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_TOKEN: ${{ secrets.GH_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout repository
@@ -263,7 +263,7 @@ jobs:
           name: Render ${{ github.event.inputs.render_id }}
           files: /tmp/output.mp4
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GH_ACCESS_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Mark Render as Complete
         if: success()
