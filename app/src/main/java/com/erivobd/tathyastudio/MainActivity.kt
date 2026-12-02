@@ -76,8 +76,6 @@ class MainActivity : ComponentActivity() {
     private var githubConnected by mutableStateOf(false)
     private var githubAuthMessage by mutableStateOf("GitHub সংযোগ করা হয়নি")
     private var githubAuthBusy by mutableStateOf(false)
-    private var deviceUserCode by mutableStateOf<String?>(null)
-    private var deviceVerificationUri by mutableStateOf("https://github.com/login/device")
     private lateinit var githubClient: GitHubStudioClient
     private var isUnlocked by mutableStateOf(false)
     private var updateDialog by mutableStateOf<StudioUpdate?>(null)
@@ -181,26 +179,13 @@ class MainActivity : ComponentActivity() {
                             githubConnected = githubConnected,
                             githubAuthMessage = githubAuthMessage,
                             githubAuthBusy = githubAuthBusy,
-                            onConnectGitHub = { startGitHubDeviceFlow() },
+                            onSaveGitHubToken = { token -> saveGitHubToken(token) },
                             onDisconnectGitHub = { githubClient.clearToken(); githubConnected = false; githubAuthMessage = "GitHub সংযোগ বিচ্ছিন্ন করা হয়েছে" },
                             updateStatus = updateStatus,
                             updateBusy = updateBusy,
                             onCheckUpdates = { checkAppUpdates() }
                         )
                         }
-                    }
-                    deviceUserCode?.let { code ->
-                        AlertDialog(
-                            onDismissRequest = { },
-                            title = { Text("GitHub-এ অনুমতি দাও") },
-                            text = { Column {
-                                Text("GitHub-এর ডিভাইস অ্যাক্টিভেশন পেজে গিয়ে নিচের কোডটি লিখো:")
-                                Text(code, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Accent, modifier = Modifier.padding(vertical = 12.dp))
-                                Text("অনুমতি দেওয়ার পর এই স্ক্রিনে ফিরে আসো।")
-                            } },
-                            confirmButton = { TextButton(onClick = { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(deviceVerificationUri))) }) { Text("GitHub খুলুন") } },
-                            dismissButton = { TextButton(onClick = { deviceUserCode = null }) { Text("বন্ধ") } }
-                        )
                     }
                     updateDialog?.let { update ->
                         AlertDialog(
@@ -228,25 +213,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startGitHubDeviceFlow() {
+    private fun saveGitHubToken(token: String) {
         if (githubAuthBusy) return
         githubAuthBusy = true
-        githubAuthMessage = "GitHub Device Flow শুরু হচ্ছে..."
+        githubAuthMessage = "Access Token যাচাই করা হচ্ছে..."
         lifecycleScope.launch {
             try {
-                val device = githubClient.beginDeviceFlow()
-                deviceVerificationUri = device.verificationUri
-                deviceUserCode = device.userCode
-                githubAuthMessage = "GitHub-এ অনুমতি দেওয়ার অপেক্ষায়..."
-                githubClient.pollDeviceToken(device) { runOnUiThread { githubAuthMessage = "অনুমতির অপেক্ষায়..." } }
+                withContext(Dispatchers.IO) { githubClient.validateAndSaveToken(token) }
                 githubConnected = true
-                githubAuthMessage = "GitHub সংযোগ সফল হয়েছে।"
-                deviceUserCode = null
-                Toast.makeText(this@MainActivity, "GitHub সংযোগ সফল", Toast.LENGTH_LONG).show()
+                githubAuthMessage = "GitHub Access Token সফলভাবে যাচাই ও সংরক্ষণ হয়েছে।"
+                Toast.makeText(this@MainActivity, "GitHub Token সংযুক্ত হয়েছে", Toast.LENGTH_LONG).show()
                 checkAppUpdates(silent = true)
             } catch (e: Exception) {
-                githubAuthMessage = e.localizedMessage ?: "GitHub সংযোগ ব্যর্থ"
-                deviceUserCode = null
+                githubAuthMessage = e.localizedMessage ?: "Token যাচাই ব্যর্থ"
             } finally { githubAuthBusy = false }
         }
     }
@@ -686,7 +665,7 @@ private fun SettingsScreen(
     githubConnected: Boolean,
     githubAuthMessage: String,
     githubAuthBusy: Boolean,
-    onConnectGitHub: () -> Unit,
+    onSaveGitHubToken: (String) -> Unit,
     onDisconnectGitHub: () -> Unit,
     updateStatus: String,
     updateBusy: Boolean,
@@ -699,14 +678,24 @@ private fun SettingsScreen(
         Text("অ্যাপের সংযোগ ও পছন্দসমূহ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
-                Text("GitHub সংযোগ", fontWeight = FontWeight.SemiBold)
-                Text(if (githubConnected) "তোমার GitHub অ্যাকাউন্ট নিরাপদভাবে যুক্ত আছে।" else "GitHub Device Flow দিয়ে একবার অনুমতি দিলেই হবে। কোনো Personal Access Token দিতে হবে না।", color = Muted, fontSize = 12.sp)
+                var tokenInput by remember { mutableStateOf("") }
+                Text("GitHub Access Token (PAT)", fontWeight = FontWeight.SemiBold)
+                Text("Fine-grained বা Classic Personal Access Token এখানে দাও। Token ফোনে এনক্রিপ্টেডভাবে রাখা হবে, APK বা সোর্স কোডে নয়।", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = tokenInput,
+                    onValueChange = { tokenInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("GitHub Access Token") },
+                    placeholder = { Text("github_pat_...") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
                 Text(githubAuthMessage, color = if (githubConnected) Color(0xFF73D49D) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                Button(onClick = onConnectGitHub, enabled = !githubAuthBusy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    if (githubAuthBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.AccountCircle, null)
-                    Text(if (githubAuthBusy) "  GitHub অনুমতি অপেক্ষা করছে..." else if (githubConnected) "  GitHub পুনরায় সংযোগ" else "  GitHub Connect")
+                Button(onClick = { onSaveGitHubToken(tokenInput) }, enabled = !githubAuthBusy && tokenInput.isNotBlank(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    if (githubAuthBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Key, null)
+                    Text(if (githubAuthBusy) "  Token যাচাই হচ্ছে..." else "  Token যাচাই ও সংরক্ষণ")
                 }
-                if (githubConnected) OutlinedButton(onClick = onDisconnectGitHub, modifier = Modifier.fillMaxWidth()) { Text("GitHub Disconnect") }
+                if (githubConnected) OutlinedButton(onClick = onDisconnectGitHub, modifier = Modifier.fillMaxWidth()) { Text("Token মুছে ফেলো / Disconnect") }
             }
             item {
                 HorizontalDivider(color = Color(0xFF273143), modifier = Modifier.padding(vertical = 8.dp))
