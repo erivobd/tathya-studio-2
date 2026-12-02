@@ -10,13 +10,15 @@ import java.net.URL
 data class StudioUpdate(val versionCode: Int, val versionName: String, val apkUrl: String, val releaseNotes: String, val downloadToken: String)
 
 internal suspend fun fetchLatestStudioUpdate(context: Context): StudioUpdate? = withContext(Dispatchers.IO) {
-    val token = GitHubStudioClient(context).getAuthorizedToken()\n    val connection = URL("https://api.github.com/repos/erivobd/tathya-studio-2/releases?per_page=10").openConnection() as HttpURLConnection
+    val token = GitHubStudioClient(context).getAuthorizedToken()
+    val connection = URL("https://api.github.com/repos/erivobd/tathya-studio-2/releases?per_page=10").openConnection() as HttpURLConnection
     connection.requestMethod = "GET"
     connection.connectTimeout = 15000
     connection.readTimeout = 15000
     connection.setRequestProperty("Accept", "application/vnd.github+json")
     connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-    connection.setRequestProperty("User-Agent", "Tathya-Studio-Android")\n    connection.setRequestProperty("Authorization", "Bearer $token")
+    connection.setRequestProperty("User-Agent", "Tathya-Studio-Android")
+    connection.setRequestProperty("Authorization", "Bearer $token")
     try {
         if (connection.responseCode != HttpURLConnection.HTTP_OK) throw IllegalStateException("GitHub API HTTP ${connection.responseCode}")
         val releases = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
@@ -33,7 +35,7 @@ internal suspend fun fetchLatestStudioUpdate(context: Context): StudioUpdate? = 
                 val asset = assets.getJSONObject(j)
                 if (asset.optString("name") == "tathya-studio-2.apk") { apkUrl = asset.optString("url", ""); break }
             }
-            if (versionCode > installed && versionName.isNotBlank() && apkUrl.startsWith("https://") && apkUrl.endsWith(".apk")) {
+            if (versionCode > installed && versionName.isNotBlank() && apkUrl.startsWith("https://api.github.com/repos/erivobd/tathya-studio-2/releases/assets/")) {
                 return@withContext StudioUpdate(versionCode, versionName, apkUrl, body.substringAfter("\n\n", "নতুন সংস্করণ উপলব্ধ।").take(1200), token)
             }
         }
