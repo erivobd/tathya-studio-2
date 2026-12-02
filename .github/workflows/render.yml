@@ -32,7 +32,7 @@ jobs:
 
     env:
       RENDER_ID: ${{ github.event.inputs.render_id }}
-      UPLOAD_BRANCH: ${{ github.event.inputs.upload_branch }}
+      SOURCE_TAG: ${{ github.event.inputs.source_tag }}\n      UPLOAD_BRANCH: ${{ github.event.inputs.upload_branch }}
       ZIP_URL: ${{ github.event.inputs.zip_url }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -80,7 +80,12 @@ jobs:
           update_progress 8 "প্রজেক্ট নামানো হচ্ছে..." "ZIP ফাইল একত্রিত করা হচ্ছে"
 
           mkdir -p project_workspace
-          if [ -n "$UPLOAD_BRANCH" ]; then
+          if [ -n "$SOURCE_TAG" ]; then
+            mkdir -p source_chunks
+            gh release download "$SOURCE_TAG" --dir source_chunks --pattern 'chunk-*.bin'
+            cat source_chunks/chunk-*.bin > project.zip
+            rm -rf source_chunks
+          elif [ -n "$UPLOAD_BRANCH" ]; then
             git fetch origin "$UPLOAD_BRANCH" --depth=1
             git checkout FETCH_HEAD -- ".render_tmp/${RENDER_ID}"
             cat ".render_tmp/${RENDER_ID}"/part_*.bin > project.zip
