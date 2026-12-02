@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -134,7 +135,6 @@ class MainActivity : ComponentActivity() {
                                             when (tab) {
                                                 AppTab.HOME -> Icons.Rounded.Home
                                                 AppTab.LIBRARY -> Icons.Rounded.VideoLibrary
-                                                AppTab.UPLOAD -> Icons.Rounded.CloudUpload
                                                 AppTab.SETTINGS -> Icons.Rounded.Settings
                                             },
                                             contentDescription = tab.title
@@ -153,7 +153,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 ) { insets ->
-                    when (activeTab) {
+                    Crossfade(targetState = activeTab, label = "tab-transition") { tab ->
+                        when (tab) {
                         AppTab.HOME -> UploadScreen(
                             modifier = Modifier.padding(insets),
                             onChoose = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
@@ -181,6 +182,7 @@ class MainActivity : ComponentActivity() {
                             updateBusy = updateBusy,
                             onCheckUpdates = { checkAppUpdates() }
                         )
+                        }
                     }
                     updateDialog?.let { update ->
                         AlertDialog(
@@ -516,13 +518,22 @@ private fun UploadScreen(
     var downloadBusy by remember { mutableStateOf(false) }
 
     ScreenFrame(modifier) {
+        val catMessages = when {
+            canDownload -> listOf("ইয়েহ! ভিডিও তৈরি হয়ে গেছে। এবার MP4 ডাউনলোড করো! 🎉", "দেখলে? আমরা পেরেছি! 😻")
+            busy -> listOf("আমি পাশে আছি! কাজ শেষ না হওয়া পর্যন্ত অপেক্ষা করি 😸", "রেন্ডার চলছে, একটু ধৈর্য ধরো! 🐾", "সব ঠিকঠাক এগোচ্ছে, আমি নজর রাখছি!")
+            selectedUri != null -> listOf("দারুণ! ZIP বেছে নিয়েছো। এবার RENDER চাপলেই শুরু হবে।", "আমি রেডি! তুমি কি RENDER চাপবে? 😺")
+            else -> listOf("হ্যালো! ZIP প্রজেক্ট বেছে নাও, বাকিটা আমরা সামলে নেব। 🐾", "তোমার পরের ভিডিও বানাতে আমি একদম প্রস্তুত!", "ZIP নির্বাচন করলেই আমরা শুরু করতে পারব।")
+        }
+        var catLine by remember { mutableIntStateOf(0) }
+        LaunchedEffect(busy, canDownload, selectedUri) {
+            catLine = 0
+            while (true) {
+                delay(6200)
+                catLine++
+            }
+        }
         CatCompanion(
-            message = when {
-                canDownload -> "ইয়েহ! ভিডিও তৈরি হয়ে গেছে। এবার MP4 ডাউনলোড করো! 🎉"
-                busy -> "আমি পাশে আছি! কাজ শেষ না হওয়া পর্যন্ত অপেক্ষা করি 😸"
-                selectedUri != null -> "দারুণ! ZIP বেছে নিয়েছো। এবার RENDER চাপলেই শুরু হবে।"
-                else -> "হ্যালো! ZIP প্রজেক্ট বেছে নাও, বাকিটা আমরা সামলে নেব। 🐾"
-            },
+            message = catMessages[catLine % catMessages.size],
             face = when { canDownload -> "😻"; busy -> "😺"; selectedUri != null -> "😸"; else -> "🐱" }
         )
         Spacer(Modifier.height(18.dp))
