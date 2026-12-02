@@ -7,7 +7,7 @@ import org.json.JSONArray
 import java.net.HttpURLConnection
 import java.net.URL
 
-internal data class StudioUpdate(val versionCode: Int, val versionName: String, val apkUrl: String, val releaseNotes: String)
+data class StudioUpdate(val versionCode: Int, val versionName: String, val apkUrl: String, val releaseNotes: String)
 
 internal suspend fun fetchLatestStudioUpdate(context: Context): StudioUpdate? = withContext(Dispatchers.IO) {
     val connection = URL("https://api.github.com/repos/erivobd/tathya-studio-2/releases?per_page=10").openConnection() as HttpURLConnection
