@@ -63,7 +63,7 @@ private val Panel get() = if (lightThemeState.value) Color(0xFFFFFFFF) else Colo
 private val PanelBlue get() = if (lightThemeState.value) Color(0xFFE3EDFC) else Color(0xB3335790)
 private val Accent get() = if (lightThemeState.value) Color(0xFF245CB5) else Color(0xFF8AB4FF)
 private val Muted get() = if (lightThemeState.value) Color(0xFF53647A) else Color(0xFFAAB8CC)
-private enum class TransferSpeed(val label: String, val parallelUploads: Int, val bufferBytes: Int) {
+enum class TransferSpeed(val label: String, val parallelUploads: Int, val bufferBytes: Int) {
     FAST("Fast", 3, 1024 * 1024), LOW("Low", 1, 64 * 1024)
 }
 
@@ -104,6 +104,12 @@ class MainActivity : ComponentActivity() {
         lightTheme = appearancePrefs.getBoolean("light_theme", false)
         transferSpeed = runCatching { TransferSpeed.valueOf(appearancePrefs.getString("transfer_speed", "FAST") ?: "FAST") }.getOrDefault(TransferSpeed.FAST)
         lightThemeState.value = lightTheme
+        window.statusBarColor = if (lightTheme) android.graphics.Color.rgb(244, 247, 252) else android.graphics.Color.rgb(9, 11, 16)
+        window.navigationBarColor = if (lightTheme) android.graphics.Color.rgb(232, 238, 247) else android.graphics.Color.rgb(17, 23, 34)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = lightTheme
+            isAppearanceLightNavigationBars = lightTheme
+        }
         githubClient = GitHubStudioClient(this)
         githubConnected = githubClient.accessToken() != null
         updateManager = AppUpdateManager(this) { status -> runOnUiThread { updateStatus = status } }
