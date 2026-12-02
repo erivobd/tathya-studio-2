@@ -701,9 +701,9 @@ private fun SettingsScreen(
                 Text("GitHub সংযোগ", fontWeight = FontWeight.SemiBold)
                 Text(if (githubConnected) "তোমার GitHub অ্যাকাউন্ট নিরাপদভাবে যুক্ত আছে।" else "GitHub Device Flow দিয়ে একবার অনুমতি দিলেই হবে। কোনো Personal Access Token দিতে হবে না।", color = Muted, fontSize = 12.sp)
                 Text(githubAuthMessage, color = if (githubConnected) Color(0xFF73D49D) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-                Button(onClick = onConnectGitHub, enabled = !githubAuthBusy && !githubConnected, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = onConnectGitHub, enabled = !githubAuthBusy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     if (githubAuthBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.AccountCircle, null)
-                    Text(if (githubAuthBusy) "  GitHub অনুমতি অপেক্ষা করছে..." else "  GitHub Connect")
+                    Text(if (githubAuthBusy) "  GitHub অনুমতি অপেক্ষা করছে..." else if (githubConnected) "  GitHub পুনরায় সংযোগ" else "  GitHub Connect")
                 }
                 if (githubConnected) OutlinedButton(onClick = onDisconnectGitHub, modifier = Modifier.fillMaxWidth()) { Text("GitHub Disconnect") }
             }
