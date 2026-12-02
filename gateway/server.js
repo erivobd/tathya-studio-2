@@ -19,6 +19,7 @@ const ACCESS_CODE = process.env.STUDIO_ACCESS_CODE;
 const WORKFLOW = process.env.RENDER_WORKFLOW || "render.yml";
 const ROOT = process.env.UPLOAD_DIR || "/tmp/tathya-studio-uploads";
 const CHUNK_LIMIT = 20 * 1024 * 1024;
+const MAX_UPLOAD = 500 * 1024 * 1024;
 
 if (!OWNER || !REPO || !TOKEN || !ACCESS_CODE) {
   throw new Error("Missing GITHUB_OWNER, GITHUB_REPO, GITHUB_APP_TOKEN and/or STUDIO_ACCESS_CODE");
@@ -41,7 +42,7 @@ app.post("/api/jobs", async (_req, res) => {
   try {
     const id = randomUUID();
     await fs.mkdir(jobDir(id), { recursive: true });
-    await fs.writeFile(path.join(jobDir(id), "job.json"), JSON.stringify({ id, createdAt: Date.now(), status: "uploading", chunks: [] }));
+    await fs.writeFile(path.join(jobDir(id), "job.json"), JSON.stringify({ id, createdAt: Date.now(), status: "uploading", chunks: [], totalBytes: 0 }));
     res.json({ id, chunkSize: CHUNK_LIMIT });
   } catch (e) { apiError(res, e); }
 });
@@ -54,8 +55,13 @@ app.put("/api/jobs/:id/chunks/:index", express.raw({ type: "application/octet-st
     const metaPath = path.join(dir, "job.json");
     const meta = JSON.parse(await fs.readFile(metaPath, "utf8"));
     const file = path.join(dir, `part_${String(Number(index)).padStart(4, "0")}.bin`);
+    const chunkIndex = Number(index);
+    const wasUploaded = (meta.chunks || []).includes(chunkIndex);
+    const nextTotal = (meta.totalBytes || 0) + (wasUploaded ? 0 : req.body.length);
+    if (nextTotal > MAX_UPLOAD) return res.status(413).json({ error: "ZIP সর্বোচ্চ ৫০০ MB হতে পারবে" });
     await fs.writeFile(file, req.body);
-    meta.chunks = [...new Set([...(meta.chunks || []), Number(index)])].sort((a,b)=>a-b);
+    meta.chunks = [...new Set([...(meta.chunks || []), chunkIndex])].sort((a,b)=>a-b);
+    meta.totalBytes = nextTotal;
     meta.updatedAt = Date.now();
     await fs.writeFile(metaPath, JSON.stringify(meta));
     res.json({ received: Number(index), bytes: req.body.length });
@@ -100,6 +106,7 @@ app.post("/api/jobs/:id/finalize", async (req, res) => {
     await gh.rest.actions.createWorkflowDispatch({ owner: OWNER, repo: REPO, workflow_id: WORKFLOW, ref: "main", inputs: { render_id: id, upload_branch: branch, zip_url: "", composition_id: req.body?.compositionId || "Main", crf: String(req.body?.crf || "20") } });
     meta.status = "queued"; meta.branch = branch; meta.updatedAt = Date.now();
     await fs.writeFile(metaPath, JSON.stringify(meta));
+    await fs.rm(dir, { recursive: true, force: true });
     res.json({ id, status: "queued" });
   } catch (e) { apiError(res, e); }
 });
