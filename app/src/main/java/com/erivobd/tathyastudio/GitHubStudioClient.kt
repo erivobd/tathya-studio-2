@@ -24,8 +24,27 @@ class GitHubStudioClient(private val context:Context) {
     }
     private val prefs=EncryptedSharedPreferences.create(context,"tathya_secure_settings",MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
     fun accessToken():String?=prefs.getString("access_token",null)
-    fun saveToken(token:String){prefs.edit().putString("access_token",token).apply()}
-    fun clearToken(){prefs.edit().remove("access_token").apply()}
+    private fun saveToken(token:String,expiresIn:Int,refreshToken:String?,refreshExpiresIn:Int?) {
+        prefs.edit().putString("access_token",token)
+            .putLong("access_expires_at",System.currentTimeMillis()+expiresIn*1000L)
+            .apply {
+                if(!refreshToken.isNullOrBlank()) putString("refresh_token",refreshToken)
+                if(refreshExpiresIn!=null) putLong("refresh_expires_at",System.currentTimeMillis()+refreshExpiresIn*1000L)
+            }.apply()
+    }
+    fun clearToken(){prefs.edit().remove("access_token").remove("access_expires_at").remove("refresh_token").remove("refresh_expires_at").apply()}
+    private suspend fun authorizedToken():String=withContext(Dispatchers.IO) {
+        val current=accessToken()?:error("আগে GitHub Connect করো")
+        val expires=prefs.getLong("access_expires_at",Long.MAX_VALUE)
+        if(expires>System.currentTimeMillis()+60_000L) return@withContext current
+        val refresh=prefs.getString("refresh_token",null)?:error("GitHub session-এর মেয়াদ শেষ। আবার Connect করো।")
+        val payload=JSONObject().put("client_id",CLIENT_ID).put("grant_type","refresh_token").put("refresh_token",refresh)
+        val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload.toString(),"application/json","application/json")
+        val j=JSONObject(text);val next=j.optString("access_token")
+        if(code !in 200..299 || next.isBlank()) error("GitHub session refresh ব্যর্থ। আবার Connect করো।")
+        saveToken(next,j.optInt("expires_in",28800),j.optString("refresh_token",refresh),j.optInt("refresh_token_expires_in",0).takeIf{it>0})
+        next
+    }
 
     private fun request(url:String,method:String="GET",token:String?=accessToken(),body:String?=null,contentType:String="application/json",accept:String="application/vnd.github+json"):Pair<Int,String>{
         val c=(URL(url).openConnection() as HttpURLConnection)
@@ -57,7 +76,10 @@ class GitHubStudioClient(private val context:Context) {
             val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload.toString(),"application/json","application/json")
             val j=JSONObject(text)
             val token=j.optString("access_token")
-            if(token.isNotBlank()){saveToken(token);return@withContext token}
+            if(token.isNotBlank()){
+                saveToken(token,j.optInt("expires_in",28800),j.optString("refresh_token",null),j.optInt("refresh_token_expires_in",0).takeIf{it>0})
+                return@withContext token
+            }
             when(j.optString("error")){
                 "authorization_pending"->onWaiting()
                 "slow_down"->{interval+=5;onWaiting()}
@@ -69,7 +91,7 @@ class GitHubStudioClient(private val context:Context) {
         error("সময় শেষ হয়েছে। আবার GitHub Connect চাপো।")
     }
     suspend fun createRenderJob(chunks:List<ZipChunker.Chunk>,onChunk:(Int,Int)->Unit):String=withContext(Dispatchers.IO){
-        val token=accessToken()?:error("আগে GitHub Connect করো")
+        val token=authorizedToken()
         val id=UUID.randomUUID().toString()
         val tag="src-$id"
         val create=JSONObject().put("tag_name",tag).put("name","Tathya Studio Source $id")
@@ -102,7 +124,7 @@ class GitHubStudioClient(private val context:Context) {
         }finally{c.disconnect()}
     }
     suspend fun jobStatus(id:String):JSONObject=withContext(Dispatchers.IO){
-        val token=accessToken()?:error("GitHub login নেই")
+        val token=authorizedToken()
         val (code,body)=request("$API/repos/$OWNER/$REPO/releases/tags/src-$id","GET",token)
         if(code !in 200..299)error("Render status পাওয়া যায়নি: HTTP $code")
         val release=JSONObject(body);val notes=runCatching{JSONObject(release.optString("body","{}"))}.getOrDefault(JSONObject())
