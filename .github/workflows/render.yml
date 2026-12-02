@@ -6,8 +6,12 @@ on:
       render_id:
         description: 'Unique Render ID'
         required: true
+      source_tag:
+        description: 'Private source release tag containing ZIP chunks'
+        required: false
+        default: ''
       upload_branch:
-        description: 'Temporary branch holding chunked project.zip (empty if direct URL)'
+        description: 'Legacy temporary branch source'
         required: false
         default: ''
       zip_url:
@@ -32,7 +36,8 @@ jobs:
 
     env:
       RENDER_ID: ${{ github.event.inputs.render_id }}
-      SOURCE_TAG: ${{ github.event.inputs.source_tag }}\n      UPLOAD_BRANCH: ${{ github.event.inputs.upload_branch }}
+      SOURCE_TAG: ${{ github.event.inputs.source_tag }}
+      UPLOAD_BRANCH: ${{ github.event.inputs.upload_branch }}
       ZIP_URL: ${{ github.event.inputs.zip_url }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
