@@ -268,6 +268,20 @@ jobs:
           ' "$BODY"
           gh release edit "$TAG" --notes-file /tmp/render-notes.json
 
+      - name: Mark Render as Failed
+        if: failure()
+        run: |
+          TAG="src-${RENDER_ID}"
+          BODY=$(gh release view "$TAG" --json body -q .body 2>/dev/null || echo '{}')
+          node -e '
+            const fs = require("fs");
+            let p = {};
+            try { p = JSON.parse(process.argv[1] || "{}"); } catch {}
+            p.progress = { percent: 0, stage: "রেন্ডার ব্যর্থ হয়েছে", detail: "GitHub Actions লগে বিস্তারিত দেখো", status: "failed", updatedAt: Date.now() };
+            fs.writeFileSync("/tmp/render-failed.json", JSON.stringify(p));
+          ' "$BODY"
+          gh release edit "$TAG" --notes-file /tmp/render-failed.json || true
+
       - name: Cleanup Temp Branch on Failure
         if: failure()
         run: |
