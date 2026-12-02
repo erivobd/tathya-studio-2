@@ -57,11 +57,15 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import android.util.Base64
 
-private val AppBg = Color(0xFF080D18)
-private val Panel = Color(0xA61B2B45)
-private val PanelBlue = Color(0xB3335790)
-private val Accent = Color(0xFF8AB4FF)
-private val Muted = Color(0xFFAAB8CC)
+private val lightThemeState = mutableStateOf(false)
+private val AppBg get() = if (lightThemeState.value) Color(0xFFF4F7FC) else Color(0xFF080D18)
+private val Panel get() = if (lightThemeState.value) Color(0xFFFFFFFF) else Color(0xA61B2B45)
+private val PanelBlue get() = if (lightThemeState.value) Color(0xFFE3EDFC) else Color(0xB3335790)
+private val Accent get() = if (lightThemeState.value) Color(0xFF245CB5) else Color(0xFF8AB4FF)
+private val Muted get() = if (lightThemeState.value) Color(0xFF53647A) else Color(0xFFAAB8CC)
+private enum class TransferSpeed(val label: String, val parallelUploads: Int, val bufferBytes: Int) {
+    FAST("Fast", 3, 1024 * 1024), LOW("Low", 1, 64 * 1024)
+}
 
 private enum class AppTab(val title: String) {
     HOME("হোম"), LIBRARY("লাইব্রেরি"), SETTINGS("সেটিংস")
@@ -78,6 +82,8 @@ class MainActivity : ComponentActivity() {
     private var githubAuthBusy by mutableStateOf(false)
     private lateinit var githubClient: GitHubStudioClient
     private var isUnlocked by mutableStateOf(false)
+    private var lightTheme by mutableStateOf(false)
+    private var transferSpeed by mutableStateOf(TransferSpeed.FAST)
     private var updateDialog by mutableStateOf<StudioUpdate?>(null)
     private var updateStatus by mutableStateOf("আপডেট পরীক্ষা করা হয়নি")
     private var updateBusy by mutableStateOf(false)
@@ -94,6 +100,10 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         loadProjects()
+        val appearancePrefs = getSharedPreferences("studio_preferences", MODE_PRIVATE)
+        lightTheme = appearancePrefs.getBoolean("light_theme", false)
+        transferSpeed = runCatching { TransferSpeed.valueOf(appearancePrefs.getString("transfer_speed", "FAST") ?: "FAST") }.getOrDefault(TransferSpeed.FAST)
+        lightThemeState.value = lightTheme
         githubClient = GitHubStudioClient(this)
         githubConnected = githubClient.accessToken() != null
         updateManager = AppUpdateManager(this) { status -> runOnUiThread { updateStatus = status } }
@@ -115,7 +125,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            StudioTheme {
+            StudioTheme(lightTheme) {
                 if (!isUnlocked) {
                     PinGateScreen(
                         onUnlock = { isUnlocked = true },
@@ -164,7 +174,8 @@ class MainActivity : ComponentActivity() {
                             onChoose = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
                             projectCount = projects.size,
                             selectedUri = selectedZipUri,
-                            githubConnected = githubConnected
+                            githubConnected = githubConnected,
+                            transferSpeed = transferSpeed
                         )
                         AppTab.LIBRARY -> ProjectsScreen(
                             modifier = Modifier.padding(insets),
@@ -180,7 +191,24 @@ class MainActivity : ComponentActivity() {
                             onDisconnectGitHub = { githubClient.clearToken(); githubConnected = false; githubAuthMessage = "GitHub সংযোগ বিচ্ছিন্ন করা হয়েছে" },
                             updateStatus = updateStatus,
                             updateBusy = updateBusy,
-                            onCheckUpdates = { checkAppUpdates() }
+                            onCheckUpdates = { checkAppUpdates() },
+                            lightTheme = lightTheme,
+                            transferSpeed = transferSpeed,
+                            onThemeChange = { enabled ->
+                                lightTheme = enabled
+                                lightThemeState.value = enabled
+                                getSharedPreferences("studio_preferences", MODE_PRIVATE).edit().putBoolean("light_theme", enabled).apply()
+                                window.statusBarColor = if (enabled) android.graphics.Color.rgb(244, 247, 252) else android.graphics.Color.rgb(9, 11, 16)
+                                window.navigationBarColor = if (enabled) android.graphics.Color.rgb(232, 238, 247) else android.graphics.Color.rgb(17, 23, 34)
+                                WindowCompat.getInsetsController(window, window.decorView).apply {
+                                    isAppearanceLightStatusBars = enabled
+                                    isAppearanceLightNavigationBars = enabled
+                                }
+                            },
+                            onSpeedChange = { speed ->
+                                transferSpeed = speed
+                                getSharedPreferences("studio_preferences", MODE_PRIVATE).edit().putString("transfer_speed", speed.name).apply()
+                            }
                         )
                         }
                     }
@@ -404,15 +432,16 @@ private fun CatCompanion(message: String, face: String) {
 }
 
 @Composable
-private fun StudioTheme(content: @Composable () -> Unit) {
+private fun StudioTheme(light: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent,
-            onPrimary = Color.White,
-            background = AppBg,
-            surface = Panel,
-            onBackground = Color(0xFFF4F6FA),
-            onSurface = Color(0xFFF4F6FA)
+        colorScheme = if (light) lightColorScheme(
+            primary = Color(0xFF245CB5), onPrimary = Color.White,
+            background = Color(0xFFF4F7FC), surface = Color.White,
+            onBackground = Color(0xFF152238), onSurface = Color(0xFF152238)
+        ) else darkColorScheme(
+            primary = Color(0xFF8AB4FF), onPrimary = Color.White,
+            background = Color(0xFF080D18), surface = Color(0xFF1B2B45),
+            onBackground = Color(0xFFF4F6FA), onSurface = Color(0xFFF4F6FA)
         ),
         content = content
     )
@@ -420,7 +449,7 @@ private fun StudioTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun ScreenFrame(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Box(modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF152B4A), Color(0xFF0A1222), Color(0xFF070B13))))) {
+    Box(modifier.fillMaxSize().background(Brush.linearGradient(if (lightThemeState.value) listOf(Color(0xFFEAF1FB), Color(0xFFF5F8FD), Color(0xFFE8EFF8)) else listOf(Color(0xFF152B4A), Color(0xFF0A1222), Color(0xFF070B13))))) {
         Box(Modifier.align(Alignment.TopEnd).size(310.dp).offset(x = 115.dp, y = (-75).dp).background(Brush.radialGradient(listOf(Color(0x665B9BFF), Color.Transparent)), CircleShape))
         Box(Modifier.align(Alignment.BottomStart).size(270.dp).offset(x = (-110).dp, y = 80.dp).background(Brush.radialGradient(listOf(Color(0x443C70C8), Color.Transparent)), CircleShape))
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 19.dp, vertical = 17.dp), content = content)
@@ -530,7 +559,8 @@ private fun UploadScreen(
     onChoose: () -> Unit,
     projectCount: Int,
     selectedUri: Uri?,
-    githubConnected: Boolean
+    githubConnected: Boolean,
+    transferSpeed: TransferSpeed
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -600,7 +630,7 @@ private fun UploadScreen(
                                 prepared = chunkResult
                                 status = "${chunkResult.chunks.size}টি অংশ তৈরি। GitHub-এ আপলোড হচ্ছে..."
                                 val client = GitHubStudioClient(context)
-                                val id = withContext(Dispatchers.IO) { client.createRenderJob(chunkResult.chunks) { done, total ->
+                                val id = withContext(Dispatchers.IO) { client.createRenderJob(chunkResult.chunks, transferSpeed) { done, total ->
                                     progress = .15f + (.65f * done / total)
                                     status = "Chunk $done/$total GitHub-এ আপলোড সম্পন্ন"
                                 } }
@@ -652,7 +682,7 @@ private fun UploadScreen(
                         try {
                             val temp = withContext(Dispatchers.IO) {
                                 val file = java.io.File(context.cacheDir, "TathyaStudio-$id.mp4")
-                                GitHubStudioClient(context).downloadRenderedVideo(id, file)
+                                GitHubStudioClient(context).downloadRenderedVideo(id, file, transferSpeed)
                                 file
                             }
                             val values = android.content.ContentValues().apply {
@@ -693,7 +723,11 @@ private fun SettingsScreen(
     onDisconnectGitHub: () -> Unit,
     updateStatus: String,
     updateBusy: Boolean,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    lightTheme: Boolean,
+    transferSpeed: TransferSpeed,
+    onThemeChange: (Boolean) -> Unit,
+    onSpeedChange: (TransferSpeed) -> Unit
 ) {
     ScreenFrame(modifier) {
         CatCompanion("সেটিংস থেকে স্টুডিওর পছন্দ ও সংযোগ নিয়ন্ত্রণ করতে পারো।", "😸")
@@ -701,6 +735,23 @@ private fun SettingsScreen(
         Text("সেটিংস", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("অ্যাপের সংযোগ ও পছন্দসমূহ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            item {
+                Text("চেহারা", fontWeight = FontWeight.SemiBold)
+                Text("অ্যাপের আলো বা অন্ধকার থিম বেছে নাও।", color = Muted, fontSize = 12.sp)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(selected = !lightTheme, onClick = { onThemeChange(false) }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Icon(Icons.Rounded.DarkMode, null); Text(" Dark") }
+                    SegmentedButton(selected = lightTheme, onClick = { onThemeChange(true) }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Icon(Icons.Rounded.LightMode, null); Text(" Light") }
+                }
+            }
+            item {
+                HorizontalDivider(color = Color(0xFF273143), modifier = Modifier.padding(vertical = 8.dp))
+                Text("আপলোড ও ডাউনলোডের গতি", fontWeight = FontWeight.SemiBold)
+                Text("Fast মোডে একসঙ্গে একাধিক অংশ আপলোড হবে। Low মোডে কম ডেটা/রিসোর্স ব্যবহার করে ধীরে স্থানান্তর হবে।", color = Muted, fontSize = 12.sp)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(selected = transferSpeed == TransferSpeed.FAST, onClick = { onSpeedChange(TransferSpeed.FAST) }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Icon(Icons.Rounded.Speed, null); Text(" Fast") }
+                    SegmentedButton(selected = transferSpeed == TransferSpeed.LOW, onClick = { onSpeedChange(TransferSpeed.LOW) }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Icon(Icons.Rounded.SlowMotionVideo, null); Text(" Low") }
+                }
+            }
             item {
                 var tokenInput by remember { mutableStateOf("") }
                 Text("GitHub Access Token (PAT)", fontWeight = FontWeight.SemiBold)
