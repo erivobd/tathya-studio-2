@@ -214,7 +214,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        lifecycleScope.launch { checkAppUpdates(silent = true) }
+        if (githubConnected) lifecycleScope.launch { checkAppUpdates(silent = true) }
     }
 
     private fun checkAppUpdates(silent: Boolean = false) {
@@ -242,7 +242,7 @@ class MainActivity : ComponentActivity() {
                 githubConnected = true
                 githubAuthMessage = "GitHub সংযোগ সফল হয়েছে।"
                 deviceUserCode = null
-                Toast.makeText(this@MainActivity, "GitHub সংযোগ সফল", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "GitHub সংযোগ সফল", Toast.LENGTH_LONG).show()\n                checkAppUpdates(silent = true)
             } catch (e: Exception) {
                 githubAuthMessage = e.localizedMessage ?: "GitHub সংযোগ ব্যর্থ"
                 deviceUserCode = null
