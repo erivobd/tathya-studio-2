@@ -70,7 +70,7 @@ class GitHubStudioClient(private val context:Context) {
     suspend fun createRenderJob(chunks:List<ZipChunker.Chunk>,onChunk:(Int,Int)->Unit):String=withContext(Dispatchers.IO){
         val token=accessToken()?:error("আগে GitHub Connect করো")
         val id=UUID.randomUUID().toString()
-        val tag="studio-src-$id"
+        val tag="src-$id"
         val create=JSONObject().put("tag_name",tag).put("name","Tathya Studio Source $id")
             .put("body",JSONObject().put("progress",JSONObject().put("percent",2).put("stage","আপলোড সম্পন্ন").put("detail","রেন্ডার কিউতে পাঠানো হচ্ছে").put("status","queued")).toString())
             .put("draft",false).put("prerelease",true)
@@ -94,7 +94,7 @@ class GitHubStudioClient(private val context:Context) {
         try{
             c.requestMethod="POST";c.doOutput=true;c.connectTimeout=30000;c.readTimeout=180000
             c.setRequestProperty("Authorization","Bearer $token");c.setRequestProperty("Accept","application/vnd.github+json")
-            c.setRequestProperty("Content-Type","application/octet-stream");c.setRequestProperty("Content-Length",file.length().toString())
+            c.setRequestProperty("Content-Type","application/octet-stream");c.setFixedLengthStreamingMode(file.length())
             file.inputStream().use{input->c.outputStream.use{out->input.copyTo(out,256*1024)}}
             val code=c.responseCode;val s=if(code in 200..299)c.inputStream else c.errorStream
             return code to (s?.bufferedReader()?.use{it.readText()}.orEmpty())
@@ -102,7 +102,7 @@ class GitHubStudioClient(private val context:Context) {
     }
     suspend fun jobStatus(id:String):JSONObject=withContext(Dispatchers.IO){
         val token=accessToken()?:error("GitHub login নেই")
-        val (code,body)=request("$API/repos/$OWNER/$REPO/releases/tags/studio-src-$id","GET",token)
+        val (code,body)=request("$API/repos/$OWNER/$REPO/releases/tags/src-$id","GET",token)
         if(code !in 200..299)error("Render status পাওয়া যায়নি: HTTP $code")
         val release=JSONObject(body);val notes=runCatching{JSONObject(release.optString("body","{}"))}.getOrDefault(JSONObject())
         notes.optJSONObject("progress")?:JSONObject().put("status","queued").put("percent",0).put("stage","কিউতে আছে").put("detail","")
