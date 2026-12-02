@@ -35,6 +35,7 @@ class GitHubStudioClient(private val context:Context) {
             }.apply()
     }
     fun clearToken(){prefs.edit().remove("access_token").remove("access_expires_at").remove("refresh_token").remove("refresh_expires_at").apply()}
+    suspend fun getAuthorizedToken():String=authorizedToken()
     private suspend fun authorizedToken():String=withContext(Dispatchers.IO) {
         val current=accessToken()?:error("আগে GitHub Connect করো")
         val expires=prefs.getLong("access_expires_at",Long.MAX_VALUE)
