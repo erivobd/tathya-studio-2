@@ -76,7 +76,7 @@ class GitHubStudioClient(private val context:Context) {
         var interval=device.intervalSeconds.coerceAtLeast(5)
         while(System.currentTimeMillis()<end){
             delay(interval*1000L)
-            val payload=form("client_id" to CLIENT_ID,"device_code" to device.deviceCode,
+            val payload=form("client_id" to CLIENT_ID,"device_code" to device.deviceCode,"repository_id" to "1480468612",
                 "grant_type" to "urn:ietf:params:oauth:grant-type:device_code")
             val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload,"application/x-www-form-urlencoded","application/json")
             val j=JSONObject(text)
