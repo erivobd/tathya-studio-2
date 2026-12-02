@@ -34,6 +34,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -59,9 +60,8 @@ class MainActivity : ComponentActivity() {
     private val projects = mutableStateListOf<LocalProject>()
     private var selectedZipUri by mutableStateOf<Uri?>(null)
     private var activeTab by mutableStateOf(AppTab.HOME)
-    private var githubOwner by mutableStateOf("")
-    private var githubRepo by mutableStateOf("")
-    private var githubToken by mutableStateOf("")
+    private var gatewayUrl by mutableStateOf("")
+    private var gatewayCode by mutableStateOf("")
     private var connectionMessage by mutableStateOf("")
     private var connectionBusy by mutableStateOf(false)
     private var isUnlocked by mutableStateOf(false)
@@ -159,20 +159,20 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(insets),
                             onChoose = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
                             projectCount = projects.size,
-                            selectedUri = selectedZipUri
+                            selectedUri = selectedZipUri,
+                            gatewayUrl = gatewayUrl,
+                            gatewayCode = gatewayCode
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             modifier = Modifier.padding(insets),
-                            owner = githubOwner,
-                            repo = githubRepo,
-                            token = githubToken,
+                            gatewayUrl = gatewayUrl,
+                            gatewayCode = gatewayCode,
                             message = connectionMessage,
                             busy = connectionBusy,
-                            onOwnerChange = { githubOwner = it },
-                            onRepoChange = { githubRepo = it },
-                            onTokenChange = { githubToken = it },
+                            onGatewayUrlChange = { gatewayUrl = it },
+                            onGatewayCodeChange = { gatewayCode = it },
                             onSave = { saveSettings(); connectionMessage = "সেটিংস নিরাপদে সংরক্ষণ করা হয়েছে" },
-                            onTest = { testGitHubConnection() },
+                            onTest = { testGatewayConnection() },
                             updateStatus = updateStatus,
                             updateBusy = updateBusy,
                             onCheckUpdates = { checkAppUpdates() }
@@ -234,15 +234,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadSettings() {
-        githubOwner = prefs.getString("owner", "") ?: ""
-        githubRepo = prefs.getString("repo", "") ?: ""
-        githubToken = prefs.getString("token", "") ?: ""
+        gatewayUrl = prefs.getString("gateway_url", "") ?: ""
+        gatewayCode = prefs.getString("gateway_code", "") ?: ""
     }
 
     private fun saveSettings() {
-        prefs.edit().putString("owner", githubOwner.trim())
-            .putString("repo", githubRepo.trim())
-            .putString("token", githubToken.trim()).apply()
+        prefs.edit().putString("gateway_url", gatewayUrl.trim())
+            .putString("gateway_code", gatewayCode.trim()).apply()
     }
 
     private fun loadProjects() {
@@ -258,31 +256,18 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("local_projects", MODE_PRIVATE).edit().putString("items", raw).apply()
     }
 
-    private fun testGitHubConnection() {
-        if (githubOwner.isBlank() || githubRepo.isBlank() || githubToken.isBlank()) {
-            connectionMessage = "প্রথমে GitHub ব্যবহারকারী, রিপোজিটরি ও টোকেন পূরণ করো"
+    private fun testGatewayConnection() {
+        if (gatewayUrl.isBlank() || gatewayCode.isBlank()) {
+            connectionMessage = "Gateway URL ও Access Code সেটিংসে দাও"
             return
         }
         connectionBusy = true
-        connectionMessage = "GitHub সংযোগ পরীক্ষা করা হচ্ছে..."
+        connectionMessage = "Gateway সংযোগ পরীক্ষা করা হচ্ছে..."
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
-                    val conn = (URL("https://api.github.com/repos/${githubOwner.trim()}/${githubRepo.trim()}").openConnection() as HttpURLConnection)
-                    conn.requestMethod = "GET"
-                    conn.setRequestProperty("Authorization", "Bearer ${githubToken.trim()}")
-                    conn.setRequestProperty("Accept", "application/vnd.github+json")
-                    conn.connectTimeout = 12000
-                    conn.readTimeout = 12000
-                    val code = conn.responseCode
-                    conn.disconnect()
-                    when (code) {
-                        200 -> "সংযোগ সফল! GitHub রিপোজিটরি পাওয়া গেছে।"
-                        401 -> "টোকেন সঠিক নয় অথবা মেয়াদ শেষ হয়েছে (401)।"
-                        403 -> "GitHub অনুমতি দেয়নি। টোকেনের পারমিশন পরীক্ষা করো (403)।"
-                        404 -> "রিপোজিটরি পাওয়া যায়নি। মালিক ও রিপোজিটরির নাম পরীক্ষা করো (404)।"
-                        else -> "GitHub উত্তর দিয়েছে: HTTP $code"
-                    }
+                    GatewayClient(gatewayUrl, gatewayCode).ping()
+                    "Gateway সংযোগ সফল"
                 } catch (e: Exception) {
                     "সংযোগ করা যায়নি: ${e.localizedMessage ?: "নেটওয়ার্ক সমস্যা"}"
                 }
@@ -478,16 +463,27 @@ private fun ProjectsScreen(modifier: Modifier, projects: List<LocalProject>, onA
 }
 
 @Composable
-private fun UploadScreen(modifier: Modifier, onChoose: () -> Unit, projectCount: Int, selectedUri: Uri?) {
+private fun UploadScreen(
+    modifier: Modifier,
+    onChoose: () -> Unit,
+    projectCount: Int,
+    selectedUri: Uri?,
+    gatewayUrl: String,
+    gatewayCode: String
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var preparing by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     var prepared by remember { mutableStateOf<ZipChunker.Result?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var status by remember { mutableStateOf("প্রথমে একটি ZIP ফাইল নির্বাচন করো।") }
+    var status by remember { mutableStateOf("প্রথমে একটি Remotion ZIP নির্বাচন করো।") }
+    var jobId by remember { mutableStateOf<String?>(null) }
+    var canDownload by remember { mutableStateOf(false) }
+    var downloadBusy by remember { mutableStateOf(false) }
+
     ScreenFrame(modifier) {
         Text("প্রজেক্ট আপলোড", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("Remotion ZIP ফাইল ২০ MB করে ভাগ করে আপলোডের জন্য প্রস্তুত হবে।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
+        Text("ZIP ফাইল ২০ MB করে নিরাপদ Gateway-তে পাঠিয়ে Remotion Render শুরু করো।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(color = Accent.copy(alpha = .15f), shape = RoundedCornerShape(18.dp)) {
@@ -496,7 +492,7 @@ private fun UploadScreen(modifier: Modifier, onChoose: () -> Unit, projectCount:
                 Spacer(Modifier.height(16.dp))
                 Text(selectedUri?.lastPathSegment?.substringAfterLast('/') ?: "ZIP ফাইল নির্বাচন", fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = onChoose, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                OutlinedButton(onClick = onChoose, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                     Icon(Icons.Rounded.FolderOpen, null)
                     Text("  ফোন থেকে ZIP বেছে নাও")
                 }
@@ -504,58 +500,120 @@ private fun UploadScreen(modifier: Modifier, onChoose: () -> Unit, projectCount:
                 Button(
                     onClick = {
                         val uri = selectedUri ?: return@Button
-                        preparing = true
-                        prepared?.let { ZipChunker.delete(it) }
-                        prepared = null
+                        if (gatewayUrl.isBlank() || gatewayCode.isBlank()) {
+                            status = "আগে সেটিংসে Gateway URL ও Access Code সেট করো।"
+                            return@Button
+                        }
+                        busy = true
+                        canDownload = false
+                        jobId = null
                         progress = 0f
-                        status = "২০ MB Chunk তৈরি হচ্ছে..."
+                        status = "ZIP ২০ MB অংশে ভাগ করা হচ্ছে..."
                         scope.launch {
+                            var result: ZipChunker.Result? = null
                             try {
-                                val result = withContext(Dispatchers.IO) {
-                                    ZipChunker.split(context, uri) { read, total ->
-                                        if (total > 0) progress = (read.toFloat() / total).coerceIn(0f, 1f)
-                                    }
-                                }
+                                result = withContext(Dispatchers.IO) { ZipChunker.split(context, uri) { read, total ->
+                                    if (total > 0) progress = (read.toFloat() / total).coerceIn(0f, 1f) * .15f
+                                } }
+                                prepared?.let { ZipChunker.delete(it) }
                                 prepared = result
-                                progress = 1f
-                                status = "${result.chunks.size}টি Chunk প্রস্তুত • ${"%.1f".format(result.totalBytes / 1048576.0)} MB"
+                                status = "${result.chunks.size}টি অংশ তৈরি। সার্ভারে আপলোড হচ্ছে..."
+                                val client = GatewayClient(gatewayUrl, gatewayCode)
+                                val id = withContext(Dispatchers.IO) { client.createJob() }
+                                jobId = id
+                                result.chunks.forEachIndexed { index, chunk ->
+                                    withContext(Dispatchers.IO) { client.uploadChunk(id, index, chunk.file) }
+                                    progress = .15f + (.65f * (index + 1) / result.chunks.size)
+                                    status = "Chunk ${index + 1}/${result.chunks.size} আপলোড সম্পন্ন"
+                                }
+                                withContext(Dispatchers.IO) { client.finalizeJob(id) }
+                                progress = .82f
+                                status = "Render কিউতে পাঠানো হয়েছে। কাজ শেষ হওয়া পর্যন্ত অপেক্ষা করো..."
+                                while (true) {
+                                    val state = withContext(Dispatchers.IO) { client.status(id) }
+                                    val pct = state.optInt("percent", 0).coerceIn(0, 100)
+                                    progress = maxOf(progress, .82f + pct / 100f * .18f)
+                                    status = state.optString("stage", "রেন্ডার চলছে") + " • " + state.optString("detail", "")
+                                    when (state.optString("status")) {
+                                        "success" -> { progress = 1f; canDownload = true; status = "রেন্ডার সম্পন্ন! MP4 ডাউনলোড করা যাবে।"; break }
+                                        "failed", "cancelled" -> { status = "রেন্ডার ব্যর্থ: " + state.optString("detail"); break }
+                                    }
+                                    delay(8000)
+                                }
                             } catch (e: Exception) {
-                                status = "প্রস্তুত করা যায়নি: ${e.localizedMessage ?: "ফাইল সমস্যা"}"
-                            } finally { preparing = false }
+                                status = "কাজ সম্পন্ন হয়নি: ${e.localizedMessage ?: "Gateway সমস্যা"}"
+                            } finally {
+                                busy = false
+                                result?.let { ZipChunker.delete(it) }
+                                prepared = null
+                            }
                         }
                     },
-                    enabled = selectedUri != null && !preparing,
+                    enabled = selectedUri != null && !busy,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp)
                 ) {
-                    if (preparing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Icon(Icons.Rounded.FolderZip, null)
-                    Text(if (preparing) "  Chunk তৈরি হচ্ছে..." else "  ২০ MB Chunk তৈরি করো")
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PlayArrow, null)
+                    Text(if (busy) "  আপলোড / রেন্ডার চলছে..." else "  আপলোড ও রেন্ডার শুরু")
                 }
             }
         }
-        if (preparing || prepared != null) {
+        if (busy || progress > 0f) {
             Spacer(Modifier.height(18.dp))
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(12.dp))
-        Text(status, color = if (prepared != null) Color(0xFF73D49D) else Muted, fontSize = 13.sp)
-        Text("প্রজেক্ট তালিকায়: $projectCount", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
-        Text("এখন ZIP-কে ২০ MB অংশে ভাগ করার ব্যবস্থা যুক্ত হয়েছে। নেটওয়ার্ক আপলোড ও Render চালু করতে নিরাপদ সার্ভার গেটওয়ে সংযোগের কাজ বাকি।", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+        Text(status, color = if (canDownload) Color(0xFF73D49D) else Muted, fontSize = 13.sp)
+        if (canDownload && jobId != null) {
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    val id = jobId ?: return@Button
+                    downloadBusy = true
+                    scope.launch {
+                        try {
+                            val temp = withContext(Dispatchers.IO) {
+                                val file = java.io.File(context.cacheDir, "TathyaStudio-$id.mp4")
+                                GatewayClient(gatewayUrl, gatewayCode).downloadVideo(id, file)
+                                file
+                            }
+                            val values = android.content.ContentValues().apply {
+                                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "TathyaStudio-$id.mp4")
+                                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+                                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                            }
+                            val dest = context.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                                ?: error("ডাউনলোড ফোল্ডার তৈরি করা যায়নি")
+                            context.contentResolver.openOutputStream(dest)?.use { out -> temp.inputStream().use { it.copyTo(out) } }
+                                ?: error("ফাইল সংরক্ষণ করা যায়নি")
+                            temp.delete()
+                            status = "MP4 ফোনের Downloads ফোল্ডারে সংরক্ষিত হয়েছে।"
+                        } catch (e: Exception) {
+                            status = "ডাউনলোড ব্যর্থ: ${e.localizedMessage}"
+                        } finally { downloadBusy = false }
+                    }
+                },
+                enabled = !downloadBusy,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                if (downloadBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.Download, null)
+                Text("  MP4 ডাউনলোড")
+            }
+        }
+        Text("ডিভাইসে যোগ করা প্রজেক্ট: $projectCount", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
 @Composable
 private fun SettingsScreen(
     modifier: Modifier,
-    owner: String,
-    repo: String,
-    token: String,
+    gatewayUrl: String,
+    gatewayCode: String,
     message: String,
     busy: Boolean,
-    onOwnerChange: (String) -> Unit,
-    onRepoChange: (String) -> Unit,
-    onTokenChange: (String) -> Unit,
+    onGatewayUrlChange: (String) -> Unit,
+    onGatewayCodeChange: (String) -> Unit,
     onSave: () -> Unit,
     onTest: () -> Unit,
     updateStatus: String,
@@ -564,19 +622,23 @@ private fun SettingsScreen(
 ) {
     ScreenFrame(modifier) {
         Text("সেটিংস", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("GitHub সংযোগ ও অ্যাপ কনফিগারেশন", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+        Text("নিরাপদ Render Gateway ও অ্যাপ কনফিগারেশন", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
-                Text("GitHub রিপোজিটরি", fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(owner, onOwnerChange, modifier = Modifier.fillMaxWidth(), label = { Text("ব্যবহারকারীর নাম / Owner") }, singleLine = true)
+                Text("Render Gateway", fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = gatewayUrl, onValueChange = onGatewayUrlChange,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Gateway HTTPS URL") },
+                    placeholder = { Text("https://your-private-gateway.example") }, singleLine = true
+                )
             }
             item {
-                OutlinedTextField(repo, onRepoChange, modifier = Modifier.fillMaxWidth(), label = { Text("রিপোজিটরির নাম") }, singleLine = true)
-            }
-            item {
-                OutlinedTextField(token, onTokenChange, modifier = Modifier.fillMaxWidth(), label = { Text("GitHub Personal Access Token") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text("টোকেনটি Android Keystore-ভিত্তিক এনক্রিপ্টেড স্টোরেজে রাখা হয়। APK-এর ভেতরে রাখা হয় না।", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                OutlinedTextField(
+                    value = gatewayCode, onValueChange = onGatewayCodeChange,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("Gateway Access Code") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation()
+                )
+                Text("এটি GitHub Token নয়। সার্ভারে সেট করা ব্যক্তিগত Access Code। এনক্রিপ্টেড স্টোরেজে রাখা হয়।", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
             }
             item {
                 Button(onClick = onSave, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
@@ -587,7 +649,7 @@ private fun SettingsScreen(
             item {
                 OutlinedButton(onClick = onTest, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.CloudDone, null)
-                    Text("  GitHub সংযোগ পরীক্ষা")
+                    Text("  Gateway সংযোগ পরীক্ষা")
                 }
             }
             if (message.isNotBlank()) item { Text(message, color = if (message.contains("সফল")) Color(0xFF73D49D) else Muted, fontSize = 12.sp) }
