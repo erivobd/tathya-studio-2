@@ -12,6 +12,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.net.URLEncoder
 
 data class GitHubDeviceCode(val deviceCode:String,val userCode:String,val verificationUri:String,val intervalSeconds:Int,val expiresIn:Int)
 
@@ -39,14 +40,17 @@ class GitHubStudioClient(private val context:Context) {
         val expires=prefs.getLong("access_expires_at",Long.MAX_VALUE)
         if(expires>System.currentTimeMillis()+60_000L) return@withContext current
         val refresh=prefs.getString("refresh_token",null)?:error("GitHub session-এর মেয়াদ শেষ। আবার Connect করো।")
-        val payload=JSONObject().put("client_id",CLIENT_ID).put("grant_type","refresh_token").put("refresh_token",refresh)
-        val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload.toString(),"application/json","application/json")
+        val payload=form("client_id" to CLIENT_ID,"grant_type" to "refresh_token","refresh_token" to refresh)
+        val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload,"application/x-www-form-urlencoded","application/json")
         val j=JSONObject(text);val next=j.optString("access_token")
         if(code !in 200..299 || next.isBlank()) error("GitHub session refresh ব্যর্থ। আবার Connect করো।")
         saveToken(next,j.optInt("expires_in",28800),j.optString("refresh_token",refresh),j.optInt("refresh_token_expires_in",0).takeIf{it>0})
         next
     }
 
+    private fun form(vararg fields:Pair<String,String>):String = fields.joinToString("&") { (key,value) ->
+        URLEncoder.encode(key,"UTF-8")+"="+URLEncoder.encode(value,"UTF-8")
+    }
     private fun request(url:String,method:String="GET",token:String?=accessToken(),body:String?=null,contentType:String="application/json",accept:String="application/vnd.github+json"):Pair<Int,String>{
         val c=(URL(url).openConnection() as HttpURLConnection)
         try {
@@ -62,7 +66,7 @@ class GitHubStudioClient(private val context:Context) {
     }
     suspend fun beginDeviceFlow():GitHubDeviceCode=withContext(Dispatchers.IO){
         val (code,text)=request("https://github.com/login/device/code","POST",null,
-            JSONObject().put("client_id",CLIENT_ID).put("scope","").toString(),"application/json","application/json")
+            form("client_id" to CLIENT_ID,"scope" to "offline_access"),"application/x-www-form-urlencoded","application/json")
         if(code !in 200..299)error("GitHub Device Flow শুরু হয়নি (HTTP $code)")
         val j=JSONObject(text)
         GitHubDeviceCode(j.getString("device_code"),j.getString("user_code"),j.getString("verification_uri"),j.optInt("interval",5),j.optInt("expires_in",900))
@@ -72,9 +76,9 @@ class GitHubStudioClient(private val context:Context) {
         var interval=device.intervalSeconds.coerceAtLeast(5)
         while(System.currentTimeMillis()<end){
             delay(interval*1000L)
-            val payload=JSONObject().put("client_id",CLIENT_ID).put("device_code",device.deviceCode)
-                .put("grant_type","urn:ietf:params:oauth:grant-type:device_code")
-            val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload.toString(),"application/json","application/json")
+            val payload=form("client_id" to CLIENT_ID,"device_code" to device.deviceCode,
+                "grant_type" to "urn:ietf:params:oauth:grant-type:device_code")
+            val (code,text)=request("https://github.com/login/oauth/access_token","POST",null,payload,"application/x-www-form-urlencoded","application/json")
             val j=JSONObject(text)
             val token=j.optString("access_token")
             if(token.isNotBlank()){
