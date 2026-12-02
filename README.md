@@ -4,36 +4,23 @@ Native Android app built with Kotlin and Jetpack Compose. This repository is ind
 
 ## Current capabilities
 - First-run PIN setup and PIN unlock.
-- Encrypted local settings.
-- ZIP project selection on Android.
-- ZIP split into 20 MiB chunks without loading the whole archive into memory.
-- Gateway-based upload, render dispatch, live progress polling and MP4 download.
-- Remotion render workflow runs in GitHub Actions and stores output in a GitHub Release.
-- No GitHub Personal Access Token is stored in or entered into the Android app.
+- Encrypted local credential storage.
+- GitHub App Device Flow sign-in. No Personal Access Token or Client Secret is entered into the app.
+- GitHub user access token is restricted to this repository and stored in Android encrypted preferences.
+- ZIP project selection and streaming split into 20 MiB chunks.
+- Direct chunk upload to a private GitHub Release.
+- GitHub Actions workflow dispatch, progress polling and MP4 download.
+- App updates distributed through GitHub Releases.
 
-## Architecture
-1. Android app selects a Remotion project ZIP and prepares 20 MiB chunks.
-2. Android uploads chunks to the separately deployed Gateway over HTTPS.
-3. Gateway stores its GitHub credential only in server environment variables, assembles a temporary Git branch and dispatches `.github/workflows/render.yml`.
-4. GitHub Actions installs the Remotion project dependencies, renders H.264 MP4 and uploads it to a `render-<job-id>` Release.
-5. Android polls progress and downloads the MP4 through the Gateway.
+## Rendering architecture
+1. Android selects a Remotion ZIP and prepares 20 MiB chunks.
+2. The user authorizes the GitHub App once through Device Flow.
+3. Android creates a private source Release and uploads each ZIP chunk as a Release asset.
+4. Android dispatches `.github/workflows/render.yml` with the source Release tag.
+5. GitHub Actions downloads and combines the chunks, installs the Remotion project's dependencies, renders H.264 MP4 and uploads the result to a `render-<job-id>` Release.
+6. Android polls the source Release metadata for progress and downloads the MP4 directly from GitHub.
 
-The old repository and its old Render service are not runtime dependencies.
-
-## Gateway deployment required before cloud rendering
-The app's render screen requires a separately deployed service from the `gateway/` directory. The source and Dockerfile are included here, but the service is not automatically deployed by building the APK.
-
-Deploy as a Node 20 Docker service and configure:
-- `GITHUB_OWNER=erivobd`
-- `GITHUB_REPO=tathya-studio-2`
-- `GITHUB_APP_TOKEN`: server-side fine-grained token or GitHub App installation token. Grant this repository Contents read/write, Actions read/write and Releases read/write.
-- `STUDIO_ACCESS_CODE`: a long random private code. Enter this code in the app's Gateway settings.
-- `RENDER_WORKFLOW=render.yml`
-- `UPLOAD_DIR`: writable persistent directory recommended for the service.
-
-Do not put GitHub tokens in the APK, source files, or chat. Do not deploy the Gateway against the old Remotion repository or old service. The Gateway must use HTTPS.
-
-See [gateway/README.md](gateway/README.md) for deployment and API details.
+No Render service, external Gateway server, hard-coded Personal Access Token, or server-side GitHub credential is required. The GitHub App must be installed only on `erivobd/tathya-studio-2` with Contents read/write and Actions read/write permissions.
 
 ## Build
-GitHub Actions workflow `.github/workflows/android-build.yml` builds a debug APK on each push to `main`. Debug APKs are for testing and are not a Play Store production release.
+GitHub Actions workflow `.github/workflows/android-build.yml` builds a debug APK on each push to `main` and publishes it as a prerelease. Debug APKs are for testing and are not a Play Store production release.
