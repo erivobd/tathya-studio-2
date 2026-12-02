@@ -13,6 +13,7 @@ import java.security.MessageDigest
  */
 object ZipChunker {
     const val CHUNK_SIZE_BYTES: Int = 20 * 1024 * 1024
+    const val MAX_UPLOAD_BYTES: Long = 500L * 1024L * 1024L
 
     data class Chunk(
         val index: Int,
@@ -58,6 +59,7 @@ object ZipChunker {
                             digest.update(buffer, 0, count)
                             partBytes += count
                             bytesRead += count
+                            if (bytesRead > MAX_UPLOAD_BYTES) error("ZIP ফাইল সর্বোচ্চ ৫০০ MB হতে পারবে")
                             onProgress(bytesRead, total)
                         }
                     }
