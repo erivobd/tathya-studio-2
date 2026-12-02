@@ -10,6 +10,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -51,7 +59,7 @@ private val Accent = Color(0xFF6392FF)
 private val Muted = Color(0xFF9AA5B7)
 
 private enum class AppTab(val title: String) {
-    HOME("হোম"), PROJECTS("প্রজেক্ট"), UPLOAD("আপলোড"), SETTINGS("সেটিংস")
+    HOME("হোম"), LIBRARY("লাইব্রেরি"), SETTINGS("সেটিংস")
 }
 
 private data class LocalProject(val name: String, val uri: String, val addedAt: Long)
@@ -96,7 +104,7 @@ class MainActivity : ComponentActivity() {
                 selectedZipUri = uri
                 projects.add(0, LocalProject(name, uri.toString(), System.currentTimeMillis()))
                 saveProjects()
-                activeTab = AppTab.UPLOAD
+                activeTab = AppTab.HOME
                 Toast.makeText(this, "ZIP ফাইল নির্বাচন করা হয়েছে", Toast.LENGTH_SHORT).show()
             }
         }
@@ -113,7 +121,10 @@ class MainActivity : ComponentActivity() {
                 } else Scaffold(
                     containerColor = AppBg,
                     bottomBar = {
-                        NavigationBar(containerColor = Color(0xFF111722), tonalElevation = 0.dp) {
+                        NavigationBar(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            containerColor = Color(0xD91A2435), tonalElevation = 0.dp
+                        ) {
                             AppTab.entries.forEach { tab ->
                                 NavigationBarItem(
                                     selected = activeTab == tab,
@@ -122,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                         Icon(
                                             when (tab) {
                                                 AppTab.HOME -> Icons.Rounded.Home
-                                                AppTab.PROJECTS -> Icons.Rounded.VideoLibrary
+                                                AppTab.LIBRARY -> Icons.Rounded.VideoLibrary
                                                 AppTab.UPLOAD -> Icons.Rounded.CloudUpload
                                                 AppTab.SETTINGS -> Icons.Rounded.Settings
                                             },
@@ -143,25 +154,18 @@ class MainActivity : ComponentActivity() {
                     }
                 ) { insets ->
                     when (activeTab) {
-                        AppTab.HOME -> HomeScreen(
-                            modifier = Modifier.padding(insets),
-                            projectCount = projects.size,
-                            onNewProject = { activeTab = AppTab.UPLOAD },
-                            onProjects = { activeTab = AppTab.PROJECTS },
-                            onSettings = { activeTab = AppTab.SETTINGS }
-                        )
-                        AppTab.PROJECTS -> ProjectsScreen(
-                            modifier = Modifier.padding(insets),
-                            projects = projects,
-                            onAdd = { activeTab = AppTab.UPLOAD }
-                        )
-                        AppTab.UPLOAD -> UploadScreen(
+                        AppTab.HOME -> UploadScreen(
                             modifier = Modifier.padding(insets),
                             onChoose = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
                             projectCount = projects.size,
                             selectedUri = selectedZipUri,
                             gatewayUrl = gatewayUrl,
                             gatewayCode = gatewayCode
+                        )
+                        AppTab.LIBRARY -> ProjectsScreen(
+                            modifier = Modifier.padding(insets),
+                            projects = projects,
+                            onAdd = { filePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) }
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             modifier = Modifier.padding(insets),
@@ -345,6 +349,36 @@ private fun PinGateScreen(
 }
 
 @Composable
+private fun CatCompanion(message: String, face: String) {
+    val motion = rememberInfiniteTransition(label = "cat-float")
+    val floatY by motion.animateFloat(
+        initialValue = 0f,
+        targetValue = -7f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cat-bounce"
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth().offset(y = floatY.dp),
+        color = Color.White.copy(alpha = 0.065f),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.13f))
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(face, fontSize = 36.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("মিনি ক্যাট", color = Color(0xFFB8CCFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(message, color = Color(0xFFE9EFFB), fontSize = 13.sp, lineHeight = 19.sp)
+            }
+        }
+    }
+}
+
+@Composable
 private fun StudioTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -362,7 +396,7 @@ private fun StudioTheme(content: @Composable () -> Unit) {
 @Composable
 private fun ScreenFrame(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxSize().statusBarsPadding().background(AppBg).padding(horizontal = 20.dp, vertical = 18.dp),
+        modifier.fillMaxSize().statusBarsPadding().background(Brush.verticalGradient(listOf(Color(0xFF101B30), AppBg, Color(0xFF080A10)))).padding(horizontal = 20.dp, vertical = 18.dp),
         content = content
     )
 }
@@ -434,7 +468,7 @@ private fun StatCard(title: String, value: String, modifier: Modifier = Modifier
 @Composable
 private fun ProjectsScreen(modifier: Modifier, projects: List<LocalProject>, onAdd: () -> Unit) {
     ScreenFrame(modifier) {
-        Text("প্রজেক্টসমূহ", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("লাইব্রেরি", fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Text("এই ডিভাইসে যোগ করা প্রজেক্ট ফাইল", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         Button(onClick = onAdd, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
             Icon(Icons.Rounded.Add, null)
@@ -482,8 +516,18 @@ private fun UploadScreen(
     var downloadBusy by remember { mutableStateOf(false) }
 
     ScreenFrame(modifier) {
-        Text("প্রজেক্ট আপলোড", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("ZIP ফাইল ২০ MB করে নিরাপদ Gateway-তে পাঠিয়ে Remotion Render শুরু করো।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
+        CatCompanion(
+            message = when {
+                canDownload -> "ইয়েহ! ভিডিও তৈরি হয়ে গেছে। এবার MP4 ডাউনলোড করো! 🎉"
+                busy -> "আমি পাশে আছি! কাজ শেষ না হওয়া পর্যন্ত অপেক্ষা করি 😸"
+                selectedUri != null -> "দারুণ! ZIP বেছে নিয়েছো। এবার RENDER চাপলেই শুরু হবে।"
+                else -> "হ্যালো! ZIP প্রজেক্ট বেছে নাও, বাকিটা আমরা সামলে নেব। 🐾"
+            },
+            face = when { canDownload -> "😻"; busy -> "😺"; selectedUri != null -> "😸"; else -> "🐱" }
+        )
+        Spacer(Modifier.height(18.dp))
+        Text("নতুন ভিডিও তৈরি করুন", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("একটি Remotion ZIP নির্বাচন করে RENDER চাপো।", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
         Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(color = Accent.copy(alpha = .15f), shape = RoundedCornerShape(18.dp)) {
@@ -494,7 +538,7 @@ private fun UploadScreen(
                 Spacer(Modifier.height(16.dp))
                 OutlinedButton(onClick = onChoose, enabled = !busy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                     Icon(Icons.Rounded.FolderOpen, null)
-                    Text("  ফোন থেকে ZIP বেছে নাও")
+                    Text("  ZIP প্রজেক্ট নির্বাচন")
                 }
                 Spacer(Modifier.height(10.dp))
                 Button(
@@ -555,7 +599,7 @@ private fun UploadScreen(
                     shape = RoundedCornerShape(13.dp)
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Rounded.PlayArrow, null)
-                    Text(if (busy) "  আপলোড / রেন্ডার চলছে..." else "  আপলোড ও রেন্ডার শুরু")
+                    Text(if (busy) "  কাজ চলছে..." else "  RENDER")
                 }
             }
         }
@@ -623,7 +667,7 @@ private fun SettingsScreen(
 ) {
     ScreenFrame(modifier) {
         Text("সেটিংস", fontSize = 25.sp, fontWeight = FontWeight.Bold)
-        Text("নিরাপদ Render Gateway ও অ্যাপ কনফিগারেশন", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+        Text("অ্যাপের সংযোগ ও পছন্দসমূহ", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(13.dp)) {
             item {
                 Text("Render Gateway", fontWeight = FontWeight.SemiBold)
