@@ -1,7 +1,29 @@
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val studioToken = System.getenv("STUDIO_TOKEN")?.trim().orEmpty()
+val studioTokenNonce: String
+val studioTokenCipher: String
+if (studioToken.isNotEmpty()) {
+    val key = MessageDigest.getInstance("SHA-256").digest("com.erivobd.tathyastudio|studio-token-v1".toByteArray(Charsets.UTF_8))
+    val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+    studioTokenCipher = Base64.getEncoder().encodeToString(cipher.doFinal(studioToken.toByteArray(Charsets.UTF_8)))
+    studioTokenNonce = Base64.getEncoder().encodeToString(nonce)
+} else {
+    studioTokenCipher = ""
+    studioTokenNonce = ""
 }
 
 android {
@@ -12,11 +34,16 @@ android {
         applicationId = "com.erivobd.tathyastudio"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.0.4-beta"
+        versionCode = 6
+        versionName = "2.0.5-beta"
+        buildConfigField("String", "STUDIO_TOKEN_CIPHER", "\"$studioTokenCipher\"")
+        buildConfigField("String", "STUDIO_TOKEN_NONCE", "\"$studioTokenNonce\"")
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
