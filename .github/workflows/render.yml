@@ -85,10 +85,19 @@ jobs:
           update_progress 8 "প্রজেক্ট নামানো হচ্ছে..." "ZIP ফাইল একত্রিত করা হচ্ছে"
 
           mkdir -p project_workspace
+          set -euo pipefail
           if [ -n "$SOURCE_TAG" ]; then
             mkdir -p source_chunks
+            gh release view "$SOURCE_TAG" >/dev/null
             gh release download "$SOURCE_TAG" --dir source_chunks --pattern 'chunk-*.bin'
-            cat source_chunks/chunk-*.bin > project.zip
+            shopt -s nullglob
+            chunks=(source_chunks/chunk-*.bin)
+            if [ "${#chunks[@]}" -eq 0 ]; then
+              echo "Error: No chunk-*.bin assets found in source release $SOURCE_TAG"
+              exit 1
+            fi
+            cat "${chunks[@]}" > project.zip
+            unzip -tq project.zip
             rm -rf source_chunks
           elif [ -n "$UPLOAD_BRANCH" ]; then
             git fetch origin "$UPLOAD_BRANCH" --depth=1
@@ -254,7 +263,16 @@ jobs:
               }
               process.exit(code);
             });
+            child.on("error", (err) => {
+              send(maxPct, "রেন্ডার চালু করা যায়নি", String(err.message || err), "failed");
+              process.exit(1);
+            });
           '
+
+      - name: Verify Rendered MP4
+        run: |
+          test -s /tmp/output.mp4 || { echo "Error: Remotion did not create a non-empty /tmp/output.mp4"; exit 1; }
+          ls -lh /tmp/output.mp4
 
       - name: Upload Rendered MP4 as Release Asset
         uses: softprops/action-gh-release@v2
